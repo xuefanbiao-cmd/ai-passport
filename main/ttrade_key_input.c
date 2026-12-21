@@ -36,8 +36,8 @@ static void key_input_task(void *arg)
                 vTaskDelay(pdMS_TO_TICKS(100));
                 continue;
             }
-            if (ch == '\\r') continue;
-            if (ch == '\\n') break;
+            if (ch == '\r') continue;
+            if (ch == '\n') break;
             if (ch == 0x08 || ch == 0x7f) {
                 if (used > 0) key[--used] = 0;
                 continue;
