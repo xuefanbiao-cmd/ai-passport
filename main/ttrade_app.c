@@ -207,6 +207,12 @@ static void ui_refresh(lv_timer_t *timer)
                                             quote.quote.volume_shares, &vwap_fen);
         if (has_vwap) money_text(vwap, sizeof(vwap), vwap_fen);
         else snprintf(vwap, sizeof(vwap), "--");
+        char vwap_gap[16] = "--";
+        if (has_vwap && vwap_fen > 0) {
+            double gap_percent = ((double)quote.quote.last_price_fen -
+                                  (double)vwap_fen) * 100.0 / (double)vwap_fen;
+            snprintf(vwap_gap, sizeof(vwap_gap), "%+.2f%%", gap_percent);
+        }
         ttr_market_indicators_t indicators = { 0 };
         (void)ttr_market_get_indicators(selected_code, &indicators);
         char rsi_text[12] = "--";
@@ -219,9 +225,9 @@ static void ui_refresh(lv_timer_t *timer)
         if (quote_age_ms >= 0)
             snprintf(age_text, sizeof(age_text), "%us", (unsigned)(quote_age_ms / 1000));
         lv_label_set_text_fmt(s_quote_label,
-            "%s  (%u/%u)\\nLAST  CNY %s\\nPREV  CNY %s\\nVWAP  CNY %s\\nD-RSI %s  D-MACD(H) %s\\nVOL %lld  AGE %s%s",
+            "%s  (%u/%u)\\nLAST  CNY %s\\nPREV  CNY %s\\nVWAP CNY %s  D%s\\nD-RSI %s  D-MACD(H) %s\\nVOL %lld  AGE %s%s",
             selected_code, (unsigned)(selected + 1), (unsigned)code_count,
-            last, prev, vwap, rsi_text, macd_text,
+            last, prev, vwap, vwap_gap, rsi_text, macd_text,
             (long long)quote.quote.volume_shares,
             age_text, selected_quote_stale ? " STALE" : "");
     }
