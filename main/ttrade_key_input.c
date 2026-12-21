@@ -11,7 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define KEY_INPUT_STACK 3584
+#define KEY_INPUT_STACK 6144
 #define KEY_INPUT_MAX (TTR_THS_API_KEY_MAX_LEN - 1)
 #define WATCHLIST_INPUT_MAX 127
 
@@ -169,7 +169,7 @@ static bool parse_yuan_fen(const char *text, int64_t *fen)
             ++decimals;
         }
     }
-    if (whole <= 0) return false;
+    if (whole <= 0 || (dot && decimals == 0)) return false;
     int64_t cents = decimals == 0 ? 0 : *fen;
     if (whole > (INT64_MAX - cents) / 100) return false;
     *fen = whole * 100 + cents;
@@ -181,14 +181,14 @@ static void configure_base_positions(void)
     char line[WATCHLIST_INPUT_MAX + 1] = { 0 };
     for (;;) {
         bool overflow = false;
-        printf("[TTR] Optional initial base positions: code:shares:avgCostYuan;...\\r\\n");
-        printf("      Example: 600519:100:1500.00;000001:200:12.34\\r\\n");
-        printf("      Press Enter to skip.\\r\\n> ");
+        printf("[TTR] Optional initial base positions: code:shares:avgCostYuan;...\r\n");
+        printf("      Example: 600519:100:1500.00;000001:200:12.34\r\n");
+        printf("      Press Enter to skip.\r\n> ");
         fflush(stdout);
         bool has_input = read_hidden_line(line, sizeof(line), false, &overflow);
         if (!has_input && !overflow) break;
         if (overflow) {
-            printf("[TTR] Input too long or contains unsupported characters. Try again.\\r\\n");
+            printf("[TTR] Input too long or contains unsupported characters. Try again.\r\n");
             continue;
         }
 
@@ -221,13 +221,13 @@ static void configure_base_positions(void)
         if (valid && count > 0) {
             esp_err_t err = ttrade_app_add_base_positions(codes, shares, costs, count);
             if (err == ESP_OK) {
-                printf("[TTR] %u base positions saved.\\r\\n", (unsigned)count);
+                printf("[TTR] %u base positions saved.\r\n", (unsigned)count);
                 break;
             }
-            printf("[TTR] Could not save base positions: %s (check duplicates/capacity).\\r\\n",
+            printf("[TTR] Could not save base positions: %s (check duplicates/capacity).\r\n",
                    esp_err_to_name(err));
         } else {
-            printf("[TTR] Invalid base-position list. No changes were saved.\\r\\n");
+            printf("[TTR] Invalid base-position list. No changes were saved.\r\n");
         }
     }
     wipe(line, sizeof(line));
