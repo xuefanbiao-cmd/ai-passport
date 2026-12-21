@@ -43,6 +43,7 @@ typedef struct {
     size_t quote_count;
     uint32_t quote_age_ms;
     bool quote_stale;
+    bool calendar_ready;
 } ttr_market_status_t;
 
 /* Start/stop the background poller. All HTTP work stays outside UI callbacks. */
@@ -55,3 +56,5 @@ esp_err_t ttr_market_get_quote(const char *code, ttr_market_quote_t *out);
 esp_err_t ttr_market_get_indicators(const char *code, ttr_market_indicators_t *out);
 esp_err_t ttr_market_get_watchlist(char codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN], size_t *count);
 void ttr_market_get_status(ttr_market_status_t *out);
+/* Returns true only inside a calendar-confirmed A-share continuous session. */
+bool ttr_market_get_trade_clock(uint32_t *trade_day, uint32_t *timestamp);
