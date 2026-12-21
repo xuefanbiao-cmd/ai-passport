@@ -220,7 +220,7 @@ bool ttr_market_get_trade_clock(int64_t source_timestamp_ms,
     if (!is_trading_day) return false;
 
     *trade_day = day;
-    *timestamp = (uint32_t)source_seconds;
+    *timestamp = (uint32_t)current_seconds;
     return true;
 }
 
