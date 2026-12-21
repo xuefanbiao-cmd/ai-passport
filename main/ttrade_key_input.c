@@ -14,6 +14,7 @@
 #define KEY_INPUT_STACK 6144
 #define KEY_INPUT_MAX (TTR_THS_API_KEY_MAX_LEN - 1)
 #define WATCHLIST_INPUT_MAX 127
+#define BASE_POSITIONS_INPUT_MAX 319
 
 static const char *TAG = "ttrade_key_input";
 static TaskHandle_t s_task;
@@ -179,7 +180,7 @@ static bool parse_yuan_fen(const char *text, int64_t *fen)
 
 static void configure_base_positions(void)
 {
-    char line[WATCHLIST_INPUT_MAX + 1] = { 0 };
+    char line[BASE_POSITIONS_INPUT_MAX + 1] = { 0 };
     for (;;) {
         bool overflow = false;
         printf("[TTR] Optional initial base positions: code:shares:avgCostYuan;...\r\n");
@@ -193,7 +194,7 @@ static void configure_base_positions(void)
             continue;
         }
 
-        char copy[WATCHLIST_INPUT_MAX + 1];
+        char copy[BASE_POSITIONS_INPUT_MAX + 1];
         memcpy(copy, line, strlen(line) + 1);
         char codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN] = { 0 };
         int32_t shares[TTR_MAX_SYMBOLS] = { 0 };
