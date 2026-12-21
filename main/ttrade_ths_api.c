@@ -48,7 +48,7 @@ static void response_destroy(response_buffer_t *response)
 {
     if (!response) return;
     free(response->body);
-    response_destroy(response);
+    free(response);
 }
 
 static bool valid_code(const char *code)
