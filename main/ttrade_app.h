@@ -1,5 +1,8 @@
 #pragma once
 #include "esp_err.h"
+#include "ttrade_core.h"
+#include <stddef.h>
+#include <stdint.h>
 
 /* Starts the standalone A-share simulator application. */
 esp_err_t ttrade_app_start(void);
