@@ -26,6 +26,11 @@ static uint32_t s_history_loaded_day[TTR_MAX_SYMBOLS];
 static uint32_t s_history_attempt_day[TTR_MAX_SYMBOLS];
 static int64_t s_history_attempt_us[TTR_MAX_SYMBOLS];
 static size_t s_history_cursor;
+static uint32_t s_trading_days[TTR_THS_MAX_TRADING_DAYS];
+static size_t s_trading_day_count;
+static uint32_t s_calendar_loaded_day;
+static uint32_t s_calendar_attempt_day;
+static int64_t s_calendar_attempt_us;
 static ttr_market_state_t s_state = TTR_MARKET_STOPPED;
 static esp_err_t s_last_error = ESP_OK;
 static TaskHandle_t s_task;
@@ -131,6 +136,77 @@ static uint32_t trade_day_from_ms(int64_t timestamp_ms)
            (uint32_t)(local.tm_mon + 1) * 100u + (uint32_t)local.tm_mday;
 }
 
+static bool calendar_contains_day_locked(uint32_t day)
+{
+    size_t low = 0, high = s_trading_day_count;
+    while (low < high) {
+        size_t mid = low + (high - low) / 2;
+        if (s_trading_days[mid] < day) low = mid + 1;
+        else high = mid;
+    }
+    return low < s_trading_day_count && s_trading_days[low] == day;
+}
+
+static esp_err_t refresh_calendar_if_needed(void)
+{
+    if (!ttr_time_is_valid() || !s_lock) return ESP_ERR_INVALID_STATE;
+    uint32_t today = trade_day_from_ms((int64_t)time(NULL) * 1000LL);
+    if (today == 0) return ESP_ERR_INVALID_STATE;
+    int64_t now_us = esp_timer_get_time();
+
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) != pdTRUE) return ESP_ERR_TIMEOUT;
+    if (s_calendar_loaded_day == today && s_trading_day_count > 0) {
+        xSemaphoreGive(s_lock);
+        return ESP_OK;
+    }
+    if (s_calendar_attempt_day == today &&
+        now_us - s_calendar_attempt_us < 3600LL * 1000000LL) {
+        xSemaphoreGive(s_lock);
+        return ESP_ERR_NOT_FINISHED;
+    }
+    s_calendar_attempt_day = today;
+    s_calendar_attempt_us = now_us;
+    xSemaphoreGive(s_lock);
+
+    uint32_t days[TTR_THS_MAX_TRADING_DAYS] = { 0 };
+    size_t day_count = 0;
+    int64_t data_timestamp_ms = 0;
+    esp_err_t err = ttr_ths_fetch_trading_days(days, TTR_THS_MAX_TRADING_DAYS,
+                                               &day_count, &data_timestamp_ms);
+    if (err != ESP_OK) return err;
+
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(250)) != pdTRUE) return ESP_ERR_TIMEOUT;
+    memcpy(s_trading_days, days, day_count * sizeof(days[0]));
+    s_trading_day_count = day_count;
+    s_calendar_loaded_day = today;
+    xSemaphoreGive(s_lock);
+    return ESP_OK;
+}
+
+bool ttr_market_get_trade_clock(uint32_t *trade_day, uint32_t *timestamp)
+{
+    if (!trade_day || !timestamp || !ttr_time_is_valid() || !s_lock) return false;
+    time_t now = time(NULL);
+    struct tm local;
+    if (!localtime_r(&now, &local)) return false;
+    uint32_t day = (uint32_t)(local.tm_year + 1900) * 10000u +
+                   (uint32_t)(local.tm_mon + 1) * 100u + (uint32_t)local.tm_mday;
+    const int minutes = local.tm_hour * 60 + local.tm_min;
+    const bool continuous_session =
+        (minutes >= 9 * 60 + 30 && minutes < 11 * 60 + 30) ||
+        (minutes >= 13 * 60 && minutes < 14 * 60 + 57);
+    if (!continuous_session) return false;
+
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) != pdTRUE) return false;
+    bool is_trading_day = calendar_contains_day_locked(day);
+    xSemaphoreGive(s_lock);
+    if (!is_trading_day) return false;
+
+    *trade_day = day;
+    *timestamp = (uint32_t)now;
+    return true;
+}
+
 static void update_one_daily_history(const char codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN],
                                      size_t count, int64_t snapshot_timestamp_ms)
 {
@@ -213,6 +289,7 @@ void ttr_market_get_status(ttr_market_status_t *out)
     out->last_error = s_last_error;
     out->watchlist_count = s_watchlist_count;
     out->quote_count = s_quote_count;
+    out->calendar_ready = s_trading_day_count > 0;
     int64_t newest = 0;
     for (size_t i = 0; i < s_quote_count; ++i) {
         if (s_quotes[i].received_at_us > newest) newest = s_quotes[i].received_at_us;
@@ -250,6 +327,11 @@ static void market_task(void *arg)
                 continue;
             }
         }
+        esp_err_t calendar_err = refresh_calendar_if_needed();
+        if (calendar_err != ESP_OK && calendar_err != ESP_ERR_NOT_FINISHED) {
+            ESP_LOGW(TAG, "trading calendar refresh failed: %s",
+                     esp_err_to_name(calendar_err));
+        }
 
         char local_codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN] = { 0 };
         size_t count = 0;
@@ -285,7 +367,7 @@ static void market_task(void *arg)
                 s_state = TTR_MARKET_READY;
                 s_last_error = ESP_OK;
                 xSemaphoreGive(s_lock);
-                update_one_daily_history(local_codes, count, source_timestamp_ms);
+                update_one_daily_history(local_codes, count, (int64_t)time(NULL) * 1000LL);
             }
             failures = 0;
             vTaskDelay(pdMS_TO_TICKS(MARKET_REFRESH_SECONDS * 1000));
