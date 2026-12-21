@@ -212,7 +212,7 @@ static void configure_base_positions(void)
             for (size_t i = 0; i < 6; ++i)
                 if (token[i] < '0' || token[i] > '9') valid = false;
             if (!valid || (token[0] != '6' && token[0] != '0' &&
-                           token[0] != '2' && token[0] != '3')) { valid = false; break; }
+                           token[0] != '2' && token[0] != '3' && token[0] != '4' && token[0] != '8')) { valid = false; break; }
             if (!parse_positive_long(first, &shares[count]) ||
                 !parse_yuan_fen(second, &costs[count])) { valid = false; break; }
             memcpy(codes[count], token, 7);
