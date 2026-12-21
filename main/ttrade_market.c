@@ -8,6 +8,7 @@
 #include "freertos/task.h"
 
 #include <string.h>
+#include <time.h>
 
 #define MARKET_TASK_STACK 6144
 #define MARKET_TASK_PRIORITY 4
@@ -19,6 +20,11 @@ static char s_watchlist[TTR_MAX_SYMBOLS][TTR_CODE_LEN];
 static size_t s_watchlist_count;
 static ttr_market_quote_t s_quotes[TTR_MAX_SYMBOLS];
 static size_t s_quote_count;
+static ttr_market_indicators_t s_indicators[TTR_MAX_SYMBOLS];
+static uint32_t s_history_loaded_day[TTR_MAX_SYMBOLS];
+static uint32_t s_history_attempt_day[TTR_MAX_SYMBOLS];
+static int64_t s_history_attempt_us[TTR_MAX_SYMBOLS];
+static size_t s_history_cursor;
 static ttr_market_state_t s_state = TTR_MARKET_STOPPED;
 static esp_err_t s_last_error = ESP_OK;
 static TaskHandle_t s_task;
@@ -61,6 +67,11 @@ esp_err_t ttr_market_set_watchlist(const char *const *codes, size_t count)
     s_watchlist_count = count;
     s_quote_count = 0;
     memset(s_quotes, 0, sizeof(s_quotes));
+    memset(s_indicators, 0, sizeof(s_indicators));
+    memset(s_history_loaded_day, 0, sizeof(s_history_loaded_day));
+    memset(s_history_attempt_day, 0, sizeof(s_history_attempt_day));
+    memset(s_history_attempt_us, 0, sizeof(s_history_attempt_us));
+    s_history_cursor = 0;
     s_state = count == 0 ? TTR_MARKET_WAIT_WATCHLIST : TTR_MARKET_WAIT_WIFI;
     s_last_error = ESP_OK;
     xSemaphoreGive(s_lock);
@@ -91,6 +102,101 @@ esp_err_t ttr_market_get_quote(const char *code, ttr_market_quote_t *out)
     }
     xSemaphoreGive(s_lock);
     return result;
+}
+
+esp_err_t ttr_market_get_indicators(const char *code, ttr_market_indicators_t *out)
+{
+    if (!valid_code(code) || !out || !s_lock) return ESP_ERR_INVALID_ARG;
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) != pdTRUE) return ESP_ERR_TIMEOUT;
+    esp_err_t result = ESP_ERR_NOT_FOUND;
+    for (size_t i = 0; i < s_watchlist_count; ++i) {
+        if (strcmp(s_watchlist[i], code) == 0) {
+            *out = s_indicators[i];
+            if (out->rsi_valid || out->macd_valid) result = ESP_OK;
+            break;
+        }
+    }
+    xSemaphoreGive(s_lock);
+    return result;
+}
+
+static uint32_t trade_day_from_ms(int64_t timestamp_ms)
+{
+    if (timestamp_ms <= 0) return 0;
+    time_t seconds = (time_t)(timestamp_ms / 1000);
+    struct tm local;
+    if (!localtime_r(&seconds, &local)) return 0;
+    return (uint32_t)(local.tm_year + 1900) * 10000u +
+           (uint32_t)(local.tm_mon + 1) * 100u + (uint32_t)local.tm_mday;
+}
+
+static void update_one_daily_history(const char codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN],
+                                     size_t count, int64_t snapshot_timestamp_ms)
+{
+    const uint32_t today = trade_day_from_ms(snapshot_timestamp_ms);
+    if (today == 0 || count == 0 || !s_lock) return;
+    const int64_t now_us = esp_timer_get_time();
+    size_t selected_index = TTR_MAX_SYMBOLS;
+
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) != pdTRUE) return;
+    for (size_t offset = 0; offset < count; ++offset) {
+        size_t index = (s_history_cursor + offset) % count;
+        if (s_history_loaded_day[index] == today) continue;
+        if (s_history_attempt_day[index] == today &&
+            now_us - s_history_attempt_us[index] < 3600LL * 1000000LL) continue;
+        if (strcmp(s_watchlist[index], codes[index]) != 0) continue;
+        selected_index = index;
+        s_history_attempt_day[index] = today;
+        s_history_attempt_us[index] = now_us;
+        s_history_cursor = (index + 1) % count;
+        break;
+    }
+    xSemaphoreGive(s_lock);
+    if (selected_index >= count) return;
+
+    ttr_ths_daily_bar_t bars[TTR_THS_MAX_DAILY_BARS] = { 0 };
+    size_t bar_count = 0;
+    int64_t history_timestamp_ms = 0;
+    const int64_t lookback_ms = 90LL * 24LL * 60LL * 60LL * 1000LL;
+    const int64_t start_ms = snapshot_timestamp_ms > lookback_ms
+                           ? snapshot_timestamp_ms - lookback_ms : 0;
+    esp_err_t err = ttr_ths_fetch_daily_bars(codes[selected_index], start_ms,
+                                              snapshot_timestamp_ms, bars,
+                                              TTR_THS_MAX_DAILY_BARS, &bar_count,
+                                              &history_timestamp_ms);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "daily history %s failed: %s",
+                 codes[selected_index], esp_err_to_name(err));
+        return;
+    }
+
+    int64_t closes[TTR_THS_MAX_DAILY_BARS] = { 0 };
+    size_t close_count = 0;
+    for (size_t i = 0; i < bar_count; ++i) {
+        /* Exclude today's still-forming daily candle from completed-day indicators. */
+        if (trade_day_from_ms(bars[i].date_ms) >= today) continue;
+        closes[close_count++] = bars[i].close_price_fen;
+    }
+
+    ttr_market_indicators_t indicators = {
+        .source_timestamp_ms = history_timestamp_ms,
+        .sample_count = close_count,
+    };
+    indicators.rsi_valid = ttr_calculate_rsi(closes, close_count, 14,
+                                              &indicators.rsi14);
+    indicators.macd_valid = ttr_calculate_macd(closes, close_count,
+                                                &indicators.macd,
+                                                &indicators.signal,
+                                                &indicators.histogram);
+
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(250)) == pdTRUE) {
+        if (selected_index < s_watchlist_count &&
+            strcmp(s_watchlist[selected_index], codes[selected_index]) == 0) {
+            s_indicators[selected_index] = indicators;
+            s_history_loaded_day[selected_index] = today;
+        }
+        xSemaphoreGive(s_lock);
+    }
 }
 
 void ttr_market_get_status(ttr_market_status_t *out)
@@ -168,6 +274,7 @@ static void market_task(void *arg)
                 s_state = TTR_MARKET_READY;
                 s_last_error = ESP_OK;
                 xSemaphoreGive(s_lock);
+                update_one_daily_history(local_codes, count, source_timestamp_ms);
             }
             failures = 0;
             vTaskDelay(pdMS_TO_TICKS(MARKET_REFRESH_SECONDS * 1000));
