@@ -112,13 +112,24 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         }
     } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
         wifi_event_sta_disconnected_t *event = data;
-        ESP_LOGW(TAG, "Wi-Fi disconnected, reason=%u", event->reason);
+        ESP_LOGW(TAG, "Wi-Fi disconnected, reason=%u",
+                 event ? event->reason : 0);
         if (s_reconnect_after_disconnect) {
             s_reconnect_after_disconnect = false;
-            esp_wifi_connect();
+            (void)esp_wifi_connect();
             return;
         }
-        if (s_state == TTR_WIFI_CONNECTING) {
+        if (s_wifi_connecting || s_wifi_got_ip) {
+            if (s_disconnect_retries < 3) {
+                ++s_disconnect_retries;
+                s_wifi_connecting = true;
+                s_wifi_got_ip = false;
+                s_state = TTR_WIFI_CONNECTING;
+                ESP_LOGW(TAG, "Wi-Fi reconnect attempt %u/3",
+                         (unsigned)s_disconnect_retries);
+                (void)esp_wifi_connect();
+                return;
+            }
             send_wifi_report(ESP_BLUFI_STA_CONN_FAIL);
         }
         s_wifi_connecting = false;
