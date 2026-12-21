@@ -225,7 +225,7 @@ static void ui_refresh(lv_timer_t *timer)
         if (quote_age_ms >= 0)
             snprintf(age_text, sizeof(age_text), "%us", (unsigned)(quote_age_ms / 1000));
         lv_label_set_text_fmt(s_quote_label,
-            "%s  (%u/%u)\\nLAST  CNY %s\\nPREV  CNY %s\\nVWAP CNY %s  D%s\\nD-RSI %s  D-MACD(H) %s\\nVOL %lld  AGE %s%s",
+            "%s  (%u/%u)\\nLAST  CNY %s\\nPREV  CNY %s\\nVWAP CNY %s GAP %s\\nD-RSI %s  D-MACD(H) %s\\nVOL %lld  AGE %s%s",
             selected_code, (unsigned)(selected + 1), (unsigned)code_count,
             last, prev, vwap, vwap_gap, rsi_text, macd_text,
             (long long)quote.quote.volume_shares,
