@@ -150,17 +150,23 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
     const int status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
 
-    if (response.overflow) return ESP_ERR_INVALID_SIZE;
+    if (response->overflow) {
+        free(response);
+        return ESP_ERR_INVALID_SIZE;
+    }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "HTTPS request failed: %s", esp_err_to_name(err));
+        free(response);
         return err;
     }
     if (status != 200) {
         ESP_LOGW(TAG, "HTTP status %d", status);
+        free(response);
         return status == 429 ? ESP_ERR_TIMEOUT : ESP_FAIL;
     }
 
-    cJSON *root = cJSON_ParseWithLength(response.body, response.used);
+    cJSON *root = cJSON_ParseWithLength(response->body, response->used);
+    free(response);
     if (!root) return ESP_ERR_INVALID_RESPONSE;
 
     const cJSON *api_code = cJSON_GetObjectItemCaseSensitive(root, "code");
