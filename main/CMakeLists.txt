@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS "main.c"
          "ttrade_core.c"
+         "ttrade_storage.c"
          "demo_navigation.c"
          "ui_pixel.c"
          "ui_pixel_math.c"
