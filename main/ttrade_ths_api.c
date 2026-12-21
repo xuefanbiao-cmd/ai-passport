@@ -382,3 +382,111 @@ esp_err_t ttr_ths_fetch_daily_bars(const char *code, int64_t start_ms, int64_t e
     *data_timestamp_ms = api_timestamp;
     return parsed > 0 ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
+
+esp_err_t ttr_ths_fetch_trading_days(uint32_t *days, size_t day_capacity,
+                                     size_t *day_count, int64_t *data_timestamp_ms)
+{
+    if (!days || day_capacity == 0 || day_capacity > TTR_THS_MAX_TRADING_DAYS ||
+        !day_count || !data_timestamp_ms) return ESP_ERR_INVALID_ARG;
+    *day_count = 0;
+    *data_timestamp_ms = 0;
+    if (!ttr_ths_api_has_key()) return ESP_ERR_INVALID_STATE;
+
+    char url[160];
+    snprintf(url, sizeof(url), "%s/api/a-share/calendar/trading-days", THS_BASE_URL);
+    response_buffer_t *response = calloc(1, sizeof(*response));
+    if (!response) return ESP_ERR_NO_MEM;
+    esp_http_client_config_t config = {
+        .url = url,
+        .method = HTTP_METHOD_GET,
+        .timeout_ms = THS_HTTP_TIMEOUT_MS,
+        .event_handler = http_event_handler,
+        .user_data = response,
+        .buffer_size = 1024,
+        .buffer_size_tx = 512,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .keep_alive_enable = false,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (!client) {
+        free(response);
+        return ESP_ERR_NO_MEM;
+    }
+
+    char api_key[TTR_THS_API_KEY_MAX_LEN] = { 0 };
+    portENTER_CRITICAL(&s_api_key_mux);
+    bool key_configured = s_api_key_set;
+    if (key_configured) memcpy(api_key, s_api_key, sizeof(api_key));
+    portEXIT_CRITICAL(&s_api_key_mux);
+    if (!key_configured) {
+        esp_http_client_cleanup(client);
+        free(response);
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = esp_http_client_set_header(client, "X-api-key", api_key);
+    volatile char *key_wipe = api_key;
+    for (size_t i = 0; i < sizeof(api_key); ++i) key_wipe[i] = 0;
+    if (err == ESP_OK) err = esp_http_client_set_header(client, "Accept", "application/json");
+    if (err == ESP_OK) err = esp_http_client_perform(client);
+
+    const int status = esp_http_client_get_status_code(client);
+    esp_http_client_cleanup(client);
+    if (response->overflow) {
+        free(response);
+        return ESP_ERR_INVALID_SIZE;
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Trading-calendar HTTPS request failed: %s", esp_err_to_name(err));
+        free(response);
+        return err;
+    }
+    if (status != 200) {
+        ESP_LOGW(TAG, "Trading-calendar HTTP status %d", status);
+        free(response);
+        return status == 429 ? ESP_ERR_TIMEOUT : ESP_FAIL;
+    }
+
+    cJSON *root = cJSON_ParseWithLength(response->body, response->used);
+    free(response);
+    if (!root) return ESP_ERR_INVALID_RESPONSE;
+    const cJSON *api_code = cJSON_GetObjectItemCaseSensitive(root, "code");
+    const cJSON *data = cJSON_GetObjectItemCaseSensitive(root, "data");
+    const cJSON *timestamp = cJSON_GetObjectItemCaseSensitive(data, "timestamp");
+    const cJSON *items = cJSON_GetObjectItemCaseSensitive(data, "item");
+    int64_t api_timestamp = 0;
+    bool valid = cJSON_IsNumber(api_code) && api_code->valueint == 0 &&
+                 number_to_nonnegative_i64(timestamp, &api_timestamp) &&
+                 cJSON_IsArray(items);
+    if (!valid) {
+        cJSON_Delete(root);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+
+    size_t parsed = 0;
+    uint32_t previous_day = 0;
+    const cJSON *item = NULL;
+    cJSON_ArrayForEach(item, items) {
+        const cJSON *date = cJSON_GetObjectItemCaseSensitive(item, "date");
+        if (!cJSON_IsString(date) || strlen(date->valuestring) != 8) continue;
+        uint32_t day = 0;
+        bool date_valid = true;
+        for (size_t i = 0; i < 8; ++i) {
+            char ch = date->valuestring[i];
+            if (ch < '0' || ch > '9') { date_valid = false; break; }
+            day = day * 10u + (uint32_t)(ch - '0');
+        }
+        if (!date_valid || day <= previous_day) continue;
+        previous_day = day;
+        if (parsed < day_capacity) {
+            days[parsed++] = day;
+        } else {
+            memmove(days, days + 1, (day_capacity - 1) * sizeof(*days));
+            days[day_capacity - 1] = day;
+        }
+    }
+
+    cJSON_Delete(root);
+    *day_count = parsed;
+    *data_timestamp_ms = api_timestamp;
+    return parsed > 0 ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
