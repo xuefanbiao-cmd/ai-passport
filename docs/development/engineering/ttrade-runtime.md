@@ -50,7 +50,7 @@ The screen uses English text and the configured Montserrat fonts; it does not cl
 - The snapshot `data.timestamp` is the batch-level upstream data-ready time and may be `null` when no valid upstream data exists. The app requires a non-null source timestamp and marks it stale when it is more than 90 seconds behind SNTP system time; local receipt time is tracked separately. It also blocks trades when the selected symbol has zero cumulative volume/turnover. The API timestamp is not a per-symbol tick timestamp, so stale data for an illiquid symbol cannot be ruled out completely.
 - The displayed VWAP is calculated as cumulative snapshot turnover divided by cumulative volume.
 - The app fetches forward-adjusted daily bars (1d) one symbol per poll cycle, up to 60 latest bars per symbol. Initial indicators may populate gradually across the watchlist.
-- RSI(14) and MACD(12,26,9) are calculated from completed daily bars; the current still-forming daily candle is excluded. The UI labels them `D-RSI` and `D-MACD(H)` so they cannot be mistaken for intraday signals.
+- RSI(14) and MACD(12,26,9) are calculated from completed daily bars; the current local-date candle is excluded for the whole day and becomes part of the indicator series on the next local date. The UI labels them `D-RSI` and `D-MACD(H)` so they cannot be mistaken for intraday signals.
 - The public Financial API does not supply minute bars, tick data, or Level-2 through this REST path. Intraday MACD/RSI and minute-level T signals therefore remain unavailable.
 
 ## Current limitations
