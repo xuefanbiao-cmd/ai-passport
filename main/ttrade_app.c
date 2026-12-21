@@ -333,6 +333,7 @@ static void trade_execute(void)
             portENTER_CRITICAL(&s_ui_mux);
             snprintf(s_notice, sizeof(s_notice), "%s %ld shares simulated",
                      s_trade_side == TTR_BUY ? "BUY" : "SELL", (long)s_trade_shares);
+            s_trade_page = false;
             portEXIT_CRITICAL(&s_ui_mux);
         }
     } else {
