@@ -31,7 +31,6 @@ static esp_event_handler_instance_t s_wifi_handler;
 static esp_event_handler_instance_t s_ip_handler;
 static wifi_config_t s_sta_config;
 static volatile ttr_wifi_state_t s_state;
-static volatile esp_err_t s_error;
 static char s_ip[16];
 static bool s_wifi_initialized;
 static bool s_wifi_started;
@@ -94,7 +93,6 @@ static void request_wifi_connect(void)
     }
     esp_err_t err = esp_wifi_connect();
     if (err != ESP_OK) {
-        s_error = err;
         s_wifi_connecting = false;
         s_state = TTR_WIFI_FAILED;
     }
@@ -148,7 +146,6 @@ static void ip_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 static void blufi_reset(int reason)
 {
     ESP_LOGE(TAG, "NimBLE reset: %d", reason);
-    s_error = ESP_FAIL;
     s_state = TTR_WIFI_FAILED;
 }
 
@@ -158,7 +155,6 @@ static void blufi_sync(void)
     if (rc == 0) {
         s_profile_initialized = true;
     } else {
-        s_error = rc;
         s_state = TTR_WIFI_FAILED;
     }
 }
@@ -188,7 +184,6 @@ static void blufi_event(esp_blufi_cb_event_t event, esp_blufi_cb_param_t *param)
         s_ble_connected = true;
         esp_blufi_adv_stop();
         if (ttrade_wifi_security_init() != 0) {
-            s_error = ESP_ERR_NO_MEM;
             s_state = TTR_WIFI_FAILED;
         } else if (!s_wifi_got_ip) {
             s_state = TTR_WIFI_BLE_CONNECTED;
@@ -418,7 +413,6 @@ esp_err_t ttrade_wifi_start(void)
     esp_err_t err = wifi_start();
     if (err == ESP_OK) err = host_start();
     if (err != ESP_OK) {
-        s_error = err;
         s_state = TTR_WIFI_FAILED;
         ESP_LOGE(TAG, "BLUFI start failed: %s", esp_err_to_name(err));
         esp_err_t cleanup_err = demo_stop();
