@@ -1,6 +1,7 @@
 #include "ttrade_market.h"
 
 #include "ttrade_wifi.h"
+#include "ttrade_time.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -238,6 +239,16 @@ static void market_task(void *arg)
             set_state(TTR_MARKET_WAIT_KEY, ESP_OK);
             vTaskDelay(pdMS_TO_TICKS(2000));
             continue;
+        }
+        if (!ttr_time_is_valid()) {
+            set_state(TTR_MARKET_SYNC_TIME, ESP_OK);
+            esp_err_t time_err = ttr_time_ensure_synced(10000);
+            if (time_err != ESP_OK) {
+                set_state(TTR_MARKET_ERROR, time_err);
+                ESP_LOGW(TAG, "SNTP time sync failed: %s", esp_err_to_name(time_err));
+                vTaskDelay(pdMS_TO_TICKS(30000));
+                continue;
+            }
         }
 
         char local_codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN] = { 0 };
