@@ -252,7 +252,7 @@ static void key_input_task(void *arg)
         esp_err_t err = ttr_ths_api_set_key(key);
         wipe(key, sizeof(key));
         if (err == ESP_OK) {
-            printf("[THS] API key accepted; value is not stored in flash or logs.\r\n");
+            printf("[THS] API key loaded into RAM; remote authentication is checked on the first request.\r\n");
             ESP_LOGI(TAG, "Financial API key configured in RAM");
             configure_watchlist();
             configure_base_positions();
