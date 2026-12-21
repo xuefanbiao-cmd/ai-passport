@@ -183,12 +183,18 @@ static esp_err_t refresh_calendar_if_needed(void)
     return ESP_OK;
 }
 
-bool ttr_market_get_trade_clock(uint32_t *trade_day, uint32_t *timestamp)
+bool ttr_market_get_trade_clock(int64_t source_timestamp_ms,
+                                   uint32_t *trade_day, uint32_t *timestamp)
 {
-    if (!trade_day || !timestamp || !ttr_time_is_valid() || !s_lock) return false;
-    time_t now = time(NULL);
+    if (source_timestamp_ms <= 0 || !trade_day || !timestamp ||
+        !ttr_time_is_valid() || !s_lock) return false;
+    const int64_t now_ms = (int64_t)time(NULL) * 1000LL;
+    const int64_t source_age_ms = now_ms - source_timestamp_ms;
+    if (source_age_ms < 0 || source_age_ms > TTR_MARKET_STALE_AFTER_MS) return false;
+
+    time_t source_seconds = (time_t)(source_timestamp_ms / 1000LL);
     struct tm local;
-    if (!localtime_r(&now, &local)) return false;
+    if (!localtime_r(&source_seconds, &local)) return false;
     uint32_t day = (uint32_t)(local.tm_year + 1900) * 10000u +
                    (uint32_t)(local.tm_mon + 1) * 100u + (uint32_t)local.tm_mday;
     const int minutes = local.tm_hour * 60 + local.tm_min;
@@ -204,7 +210,7 @@ bool ttr_market_get_trade_clock(uint32_t *trade_day, uint32_t *timestamp)
     if (!is_trading_day) return false;
 
     *trade_day = day;
-    *timestamp = (uint32_t)now;
+    *timestamp = (uint32_t)source_seconds;
     return true;
 }
 
@@ -292,17 +298,25 @@ void ttr_market_get_status(ttr_market_status_t *out)
     out->quote_count = s_quote_count;
     uint32_t calendar_day = s_calendar_loaded_day;
     size_t calendar_count = s_trading_day_count;
-    int64_t newest = 0;
+    int64_t newest_received_us = 0;
+    int64_t newest_source_ms = 0;
     for (size_t i = 0; i < s_quote_count; ++i) {
-        if (s_quotes[i].received_at_us > newest) newest = s_quotes[i].received_at_us;
+        if (s_quotes[i].received_at_us > newest_received_us) {
+            newest_received_us = s_quotes[i].received_at_us;
+            newest_source_ms = s_quotes[i].quote.source_timestamp_ms;
+        }
     }
     xSemaphoreGive(s_lock);
     uint32_t today = trade_day_from_ms((int64_t)time(NULL) * 1000LL);
     out->calendar_ready = calendar_count > 0 && calendar_day == today && today != 0;
-    if (newest > 0) {
-        int64_t age_us = esp_timer_get_time() - newest;
-        out->quote_age_ms = age_us > 0 ? (uint32_t)(age_us / 1000) : 0;
-        out->quote_stale = out->quote_age_ms > TTR_MARKET_STALE_AFTER_MS;
+    if (newest_received_us > 0) {
+        int64_t source_age_ms = newest_source_ms > 0
+            ? (int64_t)time(NULL) * 1000LL - newest_source_ms
+            : -1;
+        out->quote_age_ms = source_age_ms >= 0 && source_age_ms <= UINT32_MAX
+            ? (uint32_t)source_age_ms : 0;
+        out->quote_stale = source_age_ms < 0 ||
+                           source_age_ms > TTR_MARKET_STALE_AFTER_MS;
     }
 }
 
