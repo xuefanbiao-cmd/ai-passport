@@ -46,7 +46,9 @@ The screen uses English text and the configured Montserrat fonts; it does not cl
 - The default poll interval is 60 seconds; HTTP timeout is 8 seconds. Repeated errors use bounded backoff up to 300 seconds.
 - A quote older than 90 seconds is marked stale and cannot be used to confirm a simulated trade.
 - The displayed VWAP is calculated as cumulative snapshot turnover divided by cumulative volume.
-- The public Financial API snapshot does not supply minute bars, tick data, or Level-2. Historical daily bars are not yet wired into this application screen, so MACD/RSI are intentionally not shown as if they were intraday indicators.
+- The app fetches forward-adjusted daily bars (1d) one symbol per poll cycle, up to 60 latest bars per symbol. Initial indicators may populate gradually across the watchlist.
+- RSI(14) and MACD(12,26,9) are calculated from completed daily bars; the current still-forming daily candle is excluded. The UI labels them `D-RSI` and `D-MACD(H)` so they cannot be mistaken for intraday signals.
+- The public Financial API does not supply minute bars, tick data, or Level-2 through this REST path. Intraday MACD/RSI and minute-level T signals therefore remain unavailable.
 
 ## Current limitations
 
@@ -54,6 +56,7 @@ The screen uses English text and the configured Montserrat fonts; it does not cl
 - Watchlist editing and optional base-position import currently use the USB Serial/JTAG setup prompt, not an on-screen keyboard.
 - The UI shows the selected quote and account cash/position summary; it is not yet a full charting workstation or a detailed trade-history browser.
 - Refresh cadence and data availability remain subject to the user's actual Tonghuashun API entitlement and quota.
+- BLUFI is retained for compatibility with the existing FoloToy provisioning mini program. Espressif now describes BLUFI as maintenance-mode and recommends `network_provisioning` for new integrations; migration should wait until the companion app compatibility path is confirmed.
 
 ## Validation status
 
