@@ -1,0 +1,206 @@
+#include "ttrade_market.h"
+
+#include "ttrade_wifi.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+
+#include <string.h>
+
+#define MARKET_TASK_STACK 6144
+#define MARKET_TASK_PRIORITY 4
+#define MARKET_REFRESH_SECONDS 30
+#define MARKET_MAX_BACKOFF_SECONDS 300
+
+static const char *TAG = "ttrade_market";
+static char s_watchlist[TTR_MAX_SYMBOLS][TTR_CODE_LEN];
+static size_t s_watchlist_count;
+static ttr_market_quote_t s_quotes[TTR_MAX_SYMBOLS];
+static size_t s_quote_count;
+static ttr_market_state_t s_state = TTR_MARKET_STOPPED;
+static esp_err_t s_last_error = ESP_OK;
+static TaskHandle_t s_task;
+static SemaphoreHandle_t s_lock;
+static volatile bool s_running;
+
+static bool valid_code(const char *code)
+{
+    if (!code || strnlen(code, TTR_CODE_LEN) != 6) return false;
+    for (size_t i = 0; i < 6; ++i) {
+        if (code[i] < '0' || code[i] > '9') return false;
+    }
+    return code[0] == '6' || code[0] == '0' || code[0] == '2' || code[0] == '3';
+}
+
+static void set_state(ttr_market_state_t state, esp_err_t error)
+{
+    if (s_lock && xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) == pdTRUE) {
+        s_state = state;
+        s_last_error = error;
+        xSemaphoreGive(s_lock);
+    }
+}
+
+esp_err_t ttr_market_set_watchlist(const char *const *codes, size_t count)
+{
+    if ((!codes && count != 0) || count > TTR_MAX_SYMBOLS) return ESP_ERR_INVALID_ARG;
+    char next[TTR_MAX_SYMBOLS][TTR_CODE_LEN] = { 0 };
+    for (size_t i = 0; i < count; ++i) {
+        if (!valid_code(codes[i])) return ESP_ERR_INVALID_ARG;
+        for (size_t j = 0; j < i; ++j) {
+            if (strcmp(codes[i], codes[j]) == 0) return ESP_ERR_INVALID_ARG;
+        }
+        memcpy(next[i], codes[i], 6);
+    }
+    if (!s_lock || xSemaphoreTake(s_lock, pdMS_TO_TICKS(250)) != pdTRUE)
+        return ESP_ERR_TIMEOUT;
+    memcpy(s_watchlist, next, sizeof(s_watchlist));
+    s_watchlist_count = count;
+    s_quote_count = 0;
+    memset(s_quotes, 0, sizeof(s_quotes));
+    xSemaphoreGive(s_lock);
+    return ESP_OK;
+}
+
+esp_err_t ttr_market_get_quote(const char *code, ttr_market_quote_t *out)
+{
+    if (!valid_code(code) || !out || !s_lock) return ESP_ERR_INVALID_ARG;
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) != pdTRUE) return ESP_ERR_TIMEOUT;
+    esp_err_t result = ESP_ERR_NOT_FOUND;
+    for (size_t i = 0; i < s_quote_count; ++i) {
+        if (strcmp(s_quotes[i].quote.code, code) == 0) {
+            *out = s_quotes[i];
+            result = ESP_OK;
+            break;
+        }
+    }
+    xSemaphoreGive(s_lock);
+    return result;
+}
+
+void ttr_market_get_status(ttr_market_status_t *out)
+{
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    if (!s_lock || xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) != pdTRUE) {
+        out->state = TTR_MARKET_ERROR;
+        out->last_error = ESP_ERR_TIMEOUT;
+        return;
+    }
+    out->state = s_state;
+    out->last_error = s_last_error;
+    out->watchlist_count = s_watchlist_count;
+    out->quote_count = s_quote_count;
+    int64_t newest = 0;
+    for (size_t i = 0; i < s_quote_count; ++i) {
+        if (s_quotes[i].received_at_us > newest) newest = s_quotes[i].received_at_us;
+    }
+    xSemaphoreGive(s_lock);
+    if (newest > 0) {
+        int64_t age_us = esp_timer_get_time() - newest;
+        out->quote_age_ms = age_us > 0 ? (uint32_t)(age_us / 1000) : 0;
+        out->quote_stale = out->quote_age_ms > TTR_MARKET_STALE_AFTER_MS;
+    }
+}
+
+static void market_task(void *arg)
+{
+    (void)arg;
+    uint32_t failures = 0;
+    while (s_running) {
+        if (!ttrade_wifi_is_connected()) {
+            set_state(TTR_MARKET_WAIT_WIFI, ESP_OK);
+            vTaskDelay(pdMS_TO_TICKS(2000));
+            continue;
+        }
+        if (!ttr_ths_api_has_key()) {
+            set_state(TTR_MARKET_WAIT_KEY, ESP_OK);
+            vTaskDelay(pdMS_TO_TICKS(2000));
+            continue;
+        }
+
+        char local_codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN] = { 0 };
+        size_t count = 0;
+        if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) == pdTRUE) {
+            count = s_watchlist_count;
+            memcpy(local_codes, s_watchlist, sizeof(local_codes));
+            xSemaphoreGive(s_lock);
+        }
+        if (count == 0) {
+            set_state(TTR_MARKET_WAIT_WATCHLIST, ESP_OK);
+            vTaskDelay(pdMS_TO_TICKS(2000));
+            continue;
+        }
+
+        const char *code_ptrs[TTR_MAX_SYMBOLS] = { 0 };
+        for (size_t i = 0; i < count; ++i) code_ptrs[i] = local_codes[i];
+        ttr_ths_quote_t fetched[TTR_MAX_SYMBOLS] = { 0 };
+        size_t fetched_count = 0;
+        int64_t source_timestamp_ms = 0;
+        set_state(TTR_MARKET_FETCHING, ESP_OK);
+        esp_err_t err = ttr_ths_fetch_snapshots(code_ptrs, count, fetched,
+                                               TTR_MAX_SYMBOLS, &fetched_count,
+                                               &source_timestamp_ms);
+        if (err == ESP_OK && fetched_count > 0) {
+            if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(250)) == pdTRUE) {
+                const int64_t received = esp_timer_get_time();
+                s_quote_count = fetched_count;
+                for (size_t i = 0; i < fetched_count; ++i) {
+                    s_quotes[i].quote = fetched[i];
+                    s_quotes[i].source_timestamp_ms = source_timestamp_ms;
+                    s_quotes[i].received_at_us = received;
+                }
+                s_state = TTR_MARKET_READY;
+                s_last_error = ESP_OK;
+                xSemaphoreGive(s_lock);
+            }
+            failures = 0;
+            vTaskDelay(pdMS_TO_TICKS(MARKET_REFRESH_SECONDS * 1000));
+        } else {
+            failures = failures < 4 ? failures + 1 : failures;
+            uint32_t delay_seconds = MARKET_REFRESH_SECONDS << failures;
+            if (delay_seconds > MARKET_MAX_BACKOFF_SECONDS)
+                delay_seconds = MARKET_MAX_BACKOFF_SECONDS;
+            set_state(TTR_MARKET_ERROR, err == ESP_OK ? ESP_ERR_NOT_FOUND : err);
+            ESP_LOGW(TAG, "snapshot refresh failed: %s; retry in %u s",
+                     esp_err_to_name(err), (unsigned)delay_seconds);
+            vTaskDelay(pdMS_TO_TICKS(delay_seconds * 1000));
+        }
+    }
+    s_task = NULL;
+    vTaskDelete(NULL);
+}
+
+esp_err_t ttr_market_start(void)
+{
+    if (s_task) return ESP_ERR_INVALID_STATE;
+    if (!s_lock) {
+        s_lock = xSemaphoreCreateMutex();
+        if (!s_lock) return ESP_ERR_NO_MEM;
+    }
+    s_running = true;
+    if (xTaskCreate(market_task, "ttrade_market", MARKET_TASK_STACK, NULL,
+                    MARKET_TASK_PRIORITY, &s_task) != pdPASS) {
+        s_running = false;
+        s_task = NULL;
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+void ttr_market_stop(void)
+{
+    s_running = false;
+    if (s_task) {
+        /* The task is always in a bounded wait or one bounded HTTPS request. */
+        for (unsigned i = 0; i < 50 && s_task; ++i)
+            vTaskDelay(pdMS_TO_TICKS(100));
+        if (s_task) {
+            vTaskDelete(s_task);
+            s_task = NULL;
+        }
+    }
+    set_state(TTR_MARKET_STOPPED, ESP_OK);
+}
