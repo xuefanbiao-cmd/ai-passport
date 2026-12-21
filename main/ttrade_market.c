@@ -198,7 +198,8 @@ bool ttr_market_get_trade_clock(uint32_t *trade_day, uint32_t *timestamp)
     if (!continuous_session) return false;
 
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) != pdTRUE) return false;
-    bool is_trading_day = calendar_contains_day_locked(day);
+    bool calendar_current = s_calendar_loaded_day == day;
+    bool is_trading_day = calendar_current && calendar_contains_day_locked(day);
     xSemaphoreGive(s_lock);
     if (!is_trading_day) return false;
 
@@ -289,7 +290,9 @@ void ttr_market_get_status(ttr_market_status_t *out)
     out->last_error = s_last_error;
     out->watchlist_count = s_watchlist_count;
     out->quote_count = s_quote_count;
-    out->calendar_ready = s_trading_day_count > 0;
+    uint32_t today = trade_day_from_ms((int64_t)time(NULL) * 1000LL);
+    out->calendar_ready = s_trading_day_count > 0 &&
+                          s_calendar_loaded_day == today && today != 0;
     int64_t newest = 0;
     for (size_t i = 0; i < s_quote_count; ++i) {
         if (s_quotes[i].received_at_us > newest) newest = s_quotes[i].received_at_us;
