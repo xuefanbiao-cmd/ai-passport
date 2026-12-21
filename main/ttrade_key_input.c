@@ -36,8 +36,8 @@ static bool read_hidden_line(char *buffer, size_t capacity, bool printable_only,
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
         }
-        if (ch == '\\r') continue;
-        if (ch == '\\n') break;
+        if (ch == '\r') continue;
+        if (ch == '\n') break;
         if (ch == 0x08 || ch == 0x7f) {
             if (used > 0) buffer[--used] = 0;
             continue;
@@ -88,7 +88,9 @@ static void configure_watchlist(void)
     size_t saved_count = 0;
     esp_err_t load_err = ttrade_watchlist_load(saved, &saved_count);
     if (load_err == ESP_OK) {
-        (void)ttr_market_set_watchlist((const char *const *)saved, saved_count);
+        const char *saved_ptrs[TTR_MAX_SYMBOLS] = { 0 };
+        for (size_t i = 0; i < saved_count; ++i) saved_ptrs[i] = saved[i];
+        (void)ttr_market_set_watchlist(saved_ptrs, saved_count);
         printf("[TTR] Loaded %u saved symbols.\r\n", (unsigned)saved_count);
     } else if (load_err != ESP_ERR_NOT_FOUND) {
         printf("[TTR] Saved watchlist is invalid (%s); enter a replacement.\r\n",
