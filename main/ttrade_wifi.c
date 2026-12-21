@@ -26,21 +26,11 @@ static const char *DEVICE_NAME = "BLUFI_FoloPassport";
 
 #define BLUFI_AP_LIST_COUNT 16
 
-typedef enum {
-    TTR_WIFI_OFF = 0,
-    TTR_WIFI_STARTING,
-    TTR_WIFI_ADVERTISING,
-    TTR_WIFI_BLE_CONNECTED,
-    TTR_WIFI_CONNECTING,
-    TTR_WIFI_CONNECTED,
-    TTR_WIFI_FAILED,
-} ttr_wifi_state_t;
-
 static esp_netif_t *s_sta_netif;
 static esp_event_handler_instance_t s_wifi_handler;
 static esp_event_handler_instance_t s_ip_handler;
 static wifi_config_t s_sta_config;
-static volatile blufi_demo_state_t s_state;
+static volatile ttr_wifi_state_t s_state;
 static volatile esp_err_t s_error;
 static char s_ip[16];
 static bool s_wifi_initialized;
@@ -94,7 +84,7 @@ static void request_wifi_connect(void)
     bool was_connected = s_wifi_got_ip;
     s_wifi_connecting = true;
     s_wifi_got_ip = false;
-    s_state = BLUFI_DEMO_WIFI_CONNECTING;
+    s_state = TTR_WIFI_CONNECTING;
     if (was_connected) {
         s_reconnect_after_disconnect = true;
         if (esp_wifi_disconnect() == ESP_OK) return;
@@ -104,7 +94,7 @@ static void request_wifi_connect(void)
     if (err != ESP_OK) {
         s_error = err;
         s_wifi_connecting = false;
-        s_state = BLUFI_DEMO_FAILED;
+        s_state = TTR_WIFI_FAILED;
     }
 }
 
@@ -116,7 +106,7 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         esp_wifi_get_config(WIFI_IF_STA, &s_sta_config);
         if (s_sta_config.sta.ssid[0] != '\0') {
             s_wifi_connecting = true;
-            s_state = BLUFI_DEMO_WIFI_CONNECTING;
+            s_state = TTR_WIFI_CONNECTING;
             esp_wifi_connect();
         }
     } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
@@ -127,12 +117,12 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             esp_wifi_connect();
             return;
         }
-        if (s_state == BLUFI_DEMO_WIFI_CONNECTING) {
+        if (s_state == TTR_WIFI_CONNECTING) {
             send_wifi_report(ESP_BLUFI_STA_CONN_FAIL);
         }
         s_wifi_connecting = false;
         s_wifi_got_ip = false;
-        s_state = s_ble_connected ? BLUFI_DEMO_BLE_CONNECTED : BLUFI_DEMO_ADVERTISING;
+        s_state = s_ble_connected ? TTR_WIFI_BLE_CONNECTED : TTR_WIFI_ADVERTISING;
         s_ip[0] = '\0';
     } else if (id == WIFI_EVENT_SCAN_DONE) {
         send_wifi_list();
@@ -148,7 +138,7 @@ static void ip_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&event->ip_info.ip));
     s_wifi_connecting = false;
     s_wifi_got_ip = true;
-    s_state = BLUFI_DEMO_WIFI_CONNECTED;
+    s_state = TTR_WIFI_CONNECTED;
     if (s_ble_connected) send_wifi_report(ESP_BLUFI_STA_CONN_SUCCESS);
 }
 
@@ -156,7 +146,7 @@ static void blufi_reset(int reason)
 {
     ESP_LOGE(TAG, "NimBLE reset: %d", reason);
     s_error = ESP_FAIL;
-    s_state = BLUFI_DEMO_FAILED;
+    s_state = TTR_WIFI_FAILED;
 }
 
 static void blufi_sync(void)
@@ -166,7 +156,7 @@ static void blufi_sync(void)
         s_profile_initialized = true;
     } else {
         s_error = rc;
-        s_state = BLUFI_DEMO_FAILED;
+        s_state = TTR_WIFI_FAILED;
     }
 }
 
@@ -184,11 +174,11 @@ static void blufi_event(esp_blufi_cb_event_t event, esp_blufi_cb_param_t *param)
     case ESP_BLUFI_EVENT_INIT_FINISH:
         esp_blufi_adv_start_with_name(DEVICE_NAME);
         if (s_wifi_got_ip) {
-            s_state = BLUFI_DEMO_WIFI_CONNECTED;
+            s_state = TTR_WIFI_CONNECTED;
         } else if (s_wifi_connecting) {
-            s_state = BLUFI_DEMO_WIFI_CONNECTING;
+            s_state = TTR_WIFI_CONNECTING;
         } else {
-            s_state = BLUFI_DEMO_ADVERTISING;
+            s_state = TTR_WIFI_ADVERTISING;
         }
         break;
     case ESP_BLUFI_EVENT_BLE_CONNECT:
@@ -196,16 +186,16 @@ static void blufi_event(esp_blufi_cb_event_t event, esp_blufi_cb_param_t *param)
         esp_blufi_adv_stop();
         if (ttrade_wifi_security_init() != 0) {
             s_error = ESP_ERR_NO_MEM;
-            s_state = BLUFI_DEMO_FAILED;
+            s_state = TTR_WIFI_FAILED;
         } else if (!s_wifi_got_ip) {
-            s_state = BLUFI_DEMO_BLE_CONNECTED;
+            s_state = TTR_WIFI_BLE_CONNECTED;
         }
         break;
     case ESP_BLUFI_EVENT_BLE_DISCONNECT:
         s_ble_connected = false;
         ttrade_wifi_security_deinit();
         esp_blufi_adv_start_with_name(DEVICE_NAME);
-        s_state = s_wifi_got_ip ? BLUFI_DEMO_WIFI_CONNECTED : BLUFI_DEMO_ADVERTISING;
+        s_state = s_wifi_got_ip ? TTR_WIFI_CONNECTED : TTR_WIFI_ADVERTISING;
         break;
     case ESP_BLUFI_EVENT_SET_WIFI_OPMODE:
         esp_wifi_set_mode(WIFI_MODE_STA);
@@ -338,7 +328,7 @@ static esp_err_t host_start(void)
 static void demo_stop(void)
 {
     s_ble_connected = false;
-    demo_blufi_security_deinit();
+    ttrade_wifi_security_deinit();
     if (s_host_initialized) {
         if (s_profile_initialized) esp_blufi_adv_stop();
         if (s_gatt_initialized) {
@@ -395,7 +385,7 @@ static void demo_stop(void)
         esp_netif_destroy_default_wifi(s_sta_netif);
         s_sta_netif = NULL;
     }
-    s_state = BLUFI_DEMO_OFF;
+    s_state = TTR_WIFI_OFF;
 }
 
 esp_err_t ttrade_wifi_start(void)
