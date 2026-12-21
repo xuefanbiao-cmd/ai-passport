@@ -478,21 +478,6 @@ esp_err_t ttrade_app_start(void)
     return ESP_OK;
 }
 
-esp_err_t ttrade_app_add_base_holding(const char *code, int32_t shares,
-                                      int64_t average_cost_fen)
-{
-    if (!s_account_ready || !code || shares <= 0 || average_cost_fen <= 0)
-        return ESP_ERR_INVALID_ARG;
-    if (xSemaphoreTake(s_account_lock, pdMS_TO_TICKS(500)) != pdTRUE)
-        return ESP_ERR_TIMEOUT;
-    s_account_backup = s_account;
-    ttr_result_t result = ttr_add_holding(&s_account, code, code, shares, average_cost_fen);
-    esp_err_t err = result == TTR_OK ? ttr_storage_save(&s_account) : ESP_ERR_INVALID_ARG;
-    if (err != ESP_OK) s_account = s_account_backup;
-    xSemaphoreGive(s_account_lock);
-    return err;
-}
-
 esp_err_t ttrade_app_add_base_positions(const char codes[][TTR_CODE_LEN],
                                         const int32_t *shares,
                                         const int64_t *average_cost_fen,
