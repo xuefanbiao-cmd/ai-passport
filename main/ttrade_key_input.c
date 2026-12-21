@@ -122,9 +122,10 @@ static void configure_watchlist(void)
             printf("[TTR] Invalid list. Use 6-digit A-share codes separated by commas.\r\n");
             continue;
         }
-        esp_err_t err = ttrade_watchlist_save(next, count);
         const char *next_ptrs[TTR_MAX_SYMBOLS] = { 0 };
         for (size_t i = 0; i < count; ++i) next_ptrs[i] = next[i];
+        esp_err_t err = ttrade_app_validate_watchlist(next_ptrs, count);
+        if (err == ESP_OK) err = ttrade_watchlist_save(next, count);
         if (err == ESP_OK) err = ttr_market_set_watchlist(next_ptrs, count);
         if (err == ESP_OK) {
             printf("[TTR] Watchlist saved (%u symbols).\r\n", (unsigned)count);
@@ -217,6 +218,17 @@ static void configure_base_positions(void)
                 !parse_yuan_fen(second, &costs[count])) { valid = false; break; }
             memcpy(codes[count], token, 7);
             ++count;
+        }
+        if (valid && count > 0) {
+            char watchlist[TTR_MAX_SYMBOLS][TTR_CODE_LEN] = { 0 };
+            size_t watchlist_count = 0;
+            if (ttr_market_get_watchlist(watchlist, &watchlist_count) != ESP_OK) valid = false;
+            for (size_t i = 0; valid && i < count; ++i) {
+                bool listed = false;
+                for (size_t j = 0; j < watchlist_count; ++j)
+                    if (strcmp(codes[i], watchlist[j]) == 0) listed = true;
+                if (!listed) valid = false;
+            }
         }
         if (valid && count > 0) {
             esp_err_t err = ttrade_app_add_base_positions(codes, shares, costs, count);
