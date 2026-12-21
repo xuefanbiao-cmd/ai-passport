@@ -259,7 +259,7 @@ static void ui_refresh(lv_timer_t *timer)
                     notice, trade_side == TTR_BUY ? "BUY" : "SELL");
             } else {
                 lv_label_set_text_fmt(s_action_label,
-                    "%s %ld SH  FEE ~%s\nUP/DOWN QTY  OK SIDE  HOLD OK CONFIRM",
+                    "%s %ld SH  FEE ~%s\nUP/DN QTY  OK SIDE\nHOLD DN ALL  HOLD OK TRADE",
                     trade_side == TTR_BUY ? "BUY" : "SELL",
                     (long)trade_shares, fee_text);
             }
@@ -365,6 +365,27 @@ static void process_input(const app_input_t *input)
             else if (input->button == BSP_BTN_OK)
                 s_trade_side = s_trade_side == TTR_BUY ? TTR_SELL : TTR_BUY;
             portEXIT_CRITICAL(&s_ui_mux);
+        } else if (input->event == BSP_BTN_LONG && input->button == BSP_BTN_DOWN &&
+                   s_trade_side == TTR_SELL) {
+            char codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN] = { 0 };
+            size_t count = 0;
+            if (ttr_market_get_watchlist(codes, &count) == ESP_OK &&
+                s_selected < count && s_account_ready &&
+                xSemaphoreTake(s_account_lock, pdMS_TO_TICKS(250)) == pdTRUE) {
+                const ttr_holding_t *holding = ttr_find_holding(&s_account, codes[s_selected]);
+                int32_t sellable = holding ? holding->sellable_shares : 0;
+                xSemaphoreGive(s_account_lock);
+                if (sellable > 0) {
+                    portENTER_CRITICAL(&s_ui_mux);
+                    s_trade_shares = sellable;
+                    s_notice[0] = 0;
+                    portEXIT_CRITICAL(&s_ui_mux);
+                } else {
+                    set_notice("No sellable shares");
+                }
+            } else {
+                set_notice("Account unavailable");
+            }
         } else if (input->event == BSP_BTN_LONG && input->button == BSP_BTN_OK) {
             trade_execute();
         }
