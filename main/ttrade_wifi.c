@@ -42,9 +42,9 @@ static bool s_host_running;
 static bool s_gatt_initialized;
 static bool s_btc_initialized;
 static bool s_profile_initialized;
-static bool s_ble_connected;
-static bool s_wifi_connecting;
-static bool s_wifi_got_ip;
+static volatile bool s_ble_connected;
+static volatile bool s_wifi_connecting;
+static volatile bool s_wifi_got_ip;
 static bool s_reconnect_after_disconnect;
 static uint8_t s_disconnect_retries;
 static SemaphoreHandle_t s_host_stopped;
@@ -236,6 +236,9 @@ static void blufi_event(esp_blufi_cb_event_t event, esp_blufi_cb_param_t *param)
         request_wifi_connect();
         break;
     case ESP_BLUFI_EVENT_REQ_DISCONNECT_FROM_AP:
+        s_wifi_connecting = false;
+        s_wifi_got_ip = false;
+        s_disconnect_retries = 3;
         esp_wifi_disconnect();
         break;
     case ESP_BLUFI_EVENT_GET_WIFI_STATUS:
@@ -258,6 +261,9 @@ static void blufi_event(esp_blufi_cb_event_t event, esp_blufi_cb_param_t *param)
         esp_blufi_disconnect();
         break;
     case ESP_BLUFI_EVENT_DEAUTHENTICATE_STA:
+        s_wifi_connecting = false;
+        s_wifi_got_ip = false;
+        s_disconnect_retries = 3;
         esp_wifi_disconnect();
         break;
     case ESP_BLUFI_EVENT_REPORT_ERROR:
@@ -331,6 +337,9 @@ static esp_err_t host_start(void)
 static esp_err_t demo_stop(void)
 {
     s_ble_connected = false;
+    s_wifi_connecting = false;
+    s_wifi_got_ip = false;
+    s_disconnect_retries = 3;
     ttrade_wifi_security_deinit();
     if (s_host_initialized) {
         if (s_profile_initialized) esp_blufi_adv_stop();
