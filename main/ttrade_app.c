@@ -157,6 +157,7 @@ static void ui_refresh(lv_timer_t *timer)
 
     const char *market_text = "MARKET WAIT";
     if (market.state == TTR_MARKET_WAIT_KEY) market_text = "KEY NEEDED";
+    else if (market.state == TTR_MARKET_SYNC_TIME) market_text = "TIME SYNC";
     else if (market.state == TTR_MARKET_WAIT_WATCHLIST) market_text = "WATCHLIST";
     else if (market.state == TTR_MARKET_FETCHING) market_text = "FETCHING";
     else if (market.state == TTR_MARKET_READY)
