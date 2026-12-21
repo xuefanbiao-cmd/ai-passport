@@ -37,7 +37,7 @@ static response_buffer_t *response_create(size_t capacity)
     if (!response) return NULL;
     response->body = calloc(1, capacity + 1);
     if (!response->body) {
-        response_destroy(response);
+        free(response);
         return NULL;
     }
     response->capacity = capacity;
