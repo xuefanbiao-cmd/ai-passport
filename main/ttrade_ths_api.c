@@ -7,6 +7,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define THS_BASE_URL "https://fuyao.aicubes.cn"
@@ -126,20 +127,21 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
                                  THS_BASE_URL, THS_SNAPSHOT_PATH, query_codes);
     if (url_len < 0 || (size_t)url_len >= sizeof(url)) return ESP_ERR_INVALID_SIZE;
 
-    response_buffer_t response = { 0 };
+    response_buffer_t *response = calloc(1, sizeof(*response));
+    if (!response) return ESP_ERR_NO_MEM;
     esp_http_client_config_t config = {
         .url = url,
         .method = HTTP_METHOD_GET,
         .timeout_ms = THS_HTTP_TIMEOUT_MS,
         .event_handler = http_event_handler,
-        .user_data = &response,
+        .user_data = response,
         .buffer_size = 1024,
         .buffer_size_tx = 512,
         .crt_bundle_attach = esp_crt_bundle_attach,
         .keep_alive_enable = false,
     };
     esp_http_client_handle_t client = esp_http_client_init(&config);
-    if (!client) return ESP_ERR_NO_MEM;
+    if (!client) { free(response); return ESP_ERR_NO_MEM; }
 
     esp_err_t err = esp_http_client_set_header(client, "X-api-key", s_api_key);
     if (err == ESP_OK) err = esp_http_client_set_header(client, "Accept", "application/json");
@@ -166,9 +168,10 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
     const cJSON *timestamp = cJSON_GetObjectItemCaseSensitive(data, "timestamp");
     const cJSON *items = cJSON_GetObjectItemCaseSensitive(data, "item");
     int64_t api_timestamp = 0;
+    bool timestamp_valid = cJSON_IsNull(timestamp) ||
+                           number_to_nonnegative_i64(timestamp, &api_timestamp);
     bool valid = cJSON_IsNumber(api_code) && api_code->valueint == 0 &&
-                 cJSON_IsArray(items) &&
-                 number_to_nonnegative_i64(timestamp, &api_timestamp);
+                 cJSON_IsArray(items) && timestamp_valid;
     if (!valid) {
         const cJSON *message = cJSON_GetObjectItemCaseSensitive(root, "message");
         if (cJSON_IsString(message)) {
@@ -192,7 +195,7 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
         if (!cJSON_IsString(thscode) || !last || !previous || !turnover || !volume) continue;
 
         const char *code = thscode->valuestring;
-        if (strlen(code) != 9 || code[6] != '.') continue;
+        if (strlen(code) != 9 || code[6] != '.' || code[7] != 'S') continue;
         bool requested = false;
         for (size_t i = 0; i < code_count; ++i) {
             const char expected_suffix = codes[i][0] == '6' ? 'H' : 'Z';
