@@ -73,7 +73,7 @@ static bool parse_watchlist(const char *line,
         if (*count >= TTR_MAX_SYMBOLS || strlen(token) != 6) return false;
         for (size_t i = 0; i < 6; ++i)
             if (token[i] < '0' || token[i] > '9') return false;
-        if (token[0] != '6' && token[0] != '0' && token[0] != '2' && token[0] != '3')
+        if (token[0] != '6' && token[0] != '0' && token[0] != '2' && token[0] != '3' && token[0] != '4' && token[0] != '8')
             return false;
         for (size_t i = 0; i < *count; ++i)
             if (strncmp(codes[i], token, 6) == 0) return false;
