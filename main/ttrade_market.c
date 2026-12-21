@@ -193,15 +193,25 @@ bool ttr_market_get_trade_clock(int64_t source_timestamp_ms,
     if (source_age_ms < 0 || source_age_ms > TTR_MARKET_STALE_AFTER_MS) return false;
 
     time_t source_seconds = (time_t)(source_timestamp_ms / 1000LL);
-    struct tm local;
-    if (!localtime_r(&source_seconds, &local)) return false;
-    uint32_t day = (uint32_t)(local.tm_year + 1900) * 10000u +
-                   (uint32_t)(local.tm_mon + 1) * 100u + (uint32_t)local.tm_mday;
-    const int minutes = local.tm_hour * 60 + local.tm_min;
-    const bool continuous_session =
-        (minutes >= 9 * 60 + 30 && minutes < 11 * 60 + 30) ||
-        (minutes >= 13 * 60 && minutes < 14 * 60 + 57);
-    if (!continuous_session) return false;
+    time_t current_seconds = time(NULL);
+    struct tm source_local, current_local;
+    if (!localtime_r(&source_seconds, &source_local) ||
+        !localtime_r(&current_seconds, &current_local)) return false;
+    uint32_t day = (uint32_t)(source_local.tm_year + 1900) * 10000u +
+                   (uint32_t)(source_local.tm_mon + 1) * 100u +
+                   (uint32_t)source_local.tm_mday;
+    uint32_t current_day = (uint32_t)(current_local.tm_year + 1900) * 10000u +
+                           (uint32_t)(current_local.tm_mon + 1) * 100u +
+                           (uint32_t)current_local.tm_mday;
+    const int source_minutes = source_local.tm_hour * 60 + source_local.tm_min;
+    const int current_minutes = current_local.tm_hour * 60 + current_local.tm_min;
+    const bool source_in_session =
+        (source_minutes >= 9 * 60 + 30 && source_minutes < 11 * 60 + 30) ||
+        (source_minutes >= 13 * 60 && source_minutes < 14 * 60 + 57);
+    const bool current_in_session =
+        (current_minutes >= 9 * 60 + 30 && current_minutes < 11 * 60 + 30) ||
+        (current_minutes >= 13 * 60 && current_minutes < 14 * 60 + 57);
+    if (day != current_day || !source_in_session || !current_in_session) return false;
 
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) != pdTRUE) return false;
     bool calendar_current = s_calendar_loaded_day == day;
