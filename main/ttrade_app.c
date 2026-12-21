@@ -25,9 +25,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <limits.h>
 
 #define INPUT_QUEUE_DEPTH 8
-#define INPUT_TASK_STACK 3072
+#define INPUT_TASK_STACK 6144
 #define DEFAULT_SIM_CASH_FEN 10000000LL /* CNY 100,000.00; simulation only */
 #define UI_REFRESH_MS 1000
 
@@ -50,11 +51,13 @@ static lv_obj_t *s_account_label;
 static lv_obj_t *s_action_label;
 static lv_obj_t *s_battery_label;
 static bool s_account_ready;
+static portMUX_TYPE s_ui_mux = portMUX_INITIALIZER_UNLOCKED;
 static bool s_trade_page;
 static ttr_side_t s_trade_side = TTR_BUY;
 static int32_t s_trade_shares = 100;
 static size_t s_selected;
 static char s_notice[80];
+static ttr_account_t s_account_backup;
 
 static void money_text(char *out, size_t size, int64_t fen)
 {
@@ -148,6 +151,18 @@ static void ui_refresh(lv_timer_t *timer)
     (void)timer;
     ttr_market_status_t market;
     ttr_market_get_status(&market);
+    bool trade_page;
+    ttr_side_t trade_side;
+    int32_t trade_shares;
+    size_t selected;
+    char notice[sizeof(s_notice)];
+    portENTER_CRITICAL(&s_ui_mux);
+    trade_page = s_trade_page;
+    trade_side = s_trade_side;
+    trade_shares = s_trade_shares;
+    selected = s_selected;
+    memcpy(notice, s_notice, sizeof(notice));
+    portEXIT_CRITICAL(&s_ui_mux);
 
     const char *wifi_text = "BLE SETUP";
     ttr_wifi_state_t wifi_state = ttrade_wifi_get_state();
@@ -179,15 +194,20 @@ static void ui_refresh(lv_timer_t *timer)
         lv_label_set_text(s_action_label, "Use BLUFI app to connect Wi-Fi");
         return;
     }
-    if (s_selected >= code_count) s_selected = 0;
+    if (selected >= code_count) {
+        selected = 0;
+        portENTER_CRITICAL(&s_ui_mux);
+        s_selected = 0;
+        portEXIT_CRITICAL(&s_ui_mux);
+    }
 
-    const char *selected_code = codes[s_selected];
+    const char *selected_code = codes[selected];
     ttr_market_quote_t quote;
     esp_err_t quote_err = ttr_market_get_quote(selected_code, &quote);
     if (quote_err != ESP_OK) {
         lv_label_set_text_fmt(s_quote_label,
             "%s  (%u/%u)\nWaiting for live quote...\nCheck Wi-Fi, API key and market hours.",
-            selected_code, (unsigned)(s_selected + 1), (unsigned)code_count);
+            selected_code, (unsigned)(selected + 1), (unsigned)code_count);
     } else {
         char last[24], prev[24], vwap[24];
         money_text(last, sizeof(last), quote.quote.last_price_fen);
@@ -219,16 +239,16 @@ static void ui_refresh(lv_timer_t *timer)
         lv_label_set_text(s_account_label, "SIM ACCOUNT STORAGE ERROR");
     }
 
-    if (s_trade_page) {
+    if (trade_page) {
         if (quote_err == ESP_OK) {
-            int64_t amount = (int64_t)s_trade_shares * quote.quote.last_price_fen;
-            int64_t fee = ttr_estimate_fee(&s_account.fees, s_trade_side, amount);
+            int64_t amount = (int64_t)trade_shares * quote.quote.last_price_fen;
+            int64_t fee = ttr_estimate_fee(&s_account.fees, trade_side, amount);
             char fee_text[24];
             money_text(fee_text, sizeof(fee_text), fee < 0 ? 0 : fee);
             lv_label_set_text_fmt(s_action_label,
                 "%s %ld SH  FEE ~%s\nUP/DOWN QTY  OK SIDE  HOLD OK CONFIRM",
-                s_trade_side == TTR_BUY ? "BUY" : "SELL",
-                (long)s_trade_shares, fee_text);
+                trade_side == TTR_BUY ? "BUY" : "SELL",
+                (long)trade_shares, fee_text);
         } else {
             lv_label_set_text(s_action_label, "No fresh quote; trading disabled");
         }
@@ -267,7 +287,7 @@ static void trade_execute(void)
         return;
     }
 
-    ttr_account_t backup = s_account;
+    s_account_backup = s_account;
     ttr_result_t result = ttr_roll_trade_day(&s_account, trade_day);
     ttr_holding_t const *holding = ttr_find_holding(&s_account, codes[s_selected]);
     if (result == TTR_OK && !holding && s_trade_side == TTR_BUY) {
@@ -281,7 +301,7 @@ static void trade_execute(void)
     if (result == TTR_OK) {
         esp_err_t save_err = ttr_storage_save(&s_account);
         if (save_err != ESP_OK) {
-            s_account = backup;
+            s_account = s_account_backup;
             snprintf(s_notice, sizeof(s_notice), "Save failed: %s", esp_err_to_name(save_err));
         } else {
             snprintf(s_notice, sizeof(s_notice), "%s %ld shares simulated",
@@ -297,16 +317,23 @@ static void trade_execute(void)
 static void process_input(const app_input_t *input)
 {
     if (input->event == BSP_BTN_LONG && input->button == BSP_BTN_UP) {
+        portENTER_CRITICAL(&s_ui_mux);
         s_trade_page = false;
+        portEXIT_CRITICAL(&s_ui_mux);
         return;
     }
     if (s_trade_page) {
-        if (input->event == BSP_BTN_CLICK && input->button == BSP_BTN_UP) {
-            if (s_trade_shares <= INT32_MAX - 100) s_trade_shares += 100;
-        } else if (input->event == BSP_BTN_CLICK && input->button == BSP_BTN_DOWN) {
-            if (s_trade_shares > 100) s_trade_shares -= 100;
-        } else if (input->event == BSP_BTN_CLICK && input->button == BSP_BTN_OK) {
-            s_trade_side = s_trade_side == TTR_BUY ? TTR_SELL : TTR_BUY;
+        if (input->event == BSP_BTN_CLICK &&
+            (input->button == BSP_BTN_UP || input->button == BSP_BTN_DOWN ||
+             input->button == BSP_BTN_OK)) {
+            portENTER_CRITICAL(&s_ui_mux);
+            if (input->button == BSP_BTN_UP && s_trade_shares <= INT32_MAX - 100)
+                s_trade_shares += 100;
+            else if (input->button == BSP_BTN_DOWN && s_trade_shares > 100)
+                s_trade_shares -= 100;
+            else if (input->button == BSP_BTN_OK)
+                s_trade_side = s_trade_side == TTR_BUY ? TTR_SELL : TTR_BUY;
+            portEXIT_CRITICAL(&s_ui_mux);
         } else if (input->event == BSP_BTN_LONG && input->button == BSP_BTN_OK) {
             trade_execute();
         }
@@ -317,6 +344,7 @@ static void process_input(const app_input_t *input)
     char codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN] = { 0 };
     size_t count = 0;
     if (ttr_market_get_watchlist(codes, &count) != ESP_OK || count == 0) return;
+    portENTER_CRITICAL(&s_ui_mux);
     if (input->button == BSP_BTN_UP) {
         s_selected = (s_selected + count - 1) % count;
     } else if (input->button == BSP_BTN_DOWN) {
@@ -327,6 +355,7 @@ static void process_input(const app_input_t *input)
         s_trade_shares = 100;
         s_notice[0] = 0;
     }
+    portEXIT_CRITICAL(&s_ui_mux);
 }
 
 static void input_task(void *arg)
