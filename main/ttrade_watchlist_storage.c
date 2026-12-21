@@ -33,7 +33,8 @@ static bool code_valid(const char *code)
     if (!code || memchr(code, '\0', TTR_CODE_LEN) != code + 6) return false;
     for (size_t i = 0; i < 6; ++i)
         if (code[i] < '0' || code[i] > '9') return false;
-    return code[0] == '6' || code[0] == '0' || code[0] == '2' || code[0] == '3';
+    return code[0] == '6' || code[0] == '0' || code[0] == '2' ||
+           code[0] == '3' || code[0] == '4' || code[0] == '8';
 }
 
 esp_err_t ttrade_watchlist_save(const char codes[][TTR_CODE_LEN], size_t count)
