@@ -13,6 +13,11 @@
 这是可选的应用参考。当前 `main` 的 Wi-Fi demo 仅扫描网络，并未实现联网或
 蓝牙配网；没有联网需求的应用不必启用网络功能。
 
+**兼容性说明：** 乐鑫已将 BLUFI 标记为维护模式，并建议新接入使用
+`network_provisioning`。A股模拟器暂时保留 BLUFI，是为了兼容现有 FoloToy 配网小程序。
+只有在确认配套 App/小程序兼容路径后，才应迁移；详见
+[ESP-IDF 5.5 官方说明](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32c3/api-guides/ble/blufi.html)。
+
 <a id="mini-program-name"></a>
 
 ## 小程序名称
