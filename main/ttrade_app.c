@@ -527,3 +527,26 @@ esp_err_t ttrade_app_add_base_positions(const char codes[][TTR_CODE_LEN],
     xSemaphoreGive(s_account_lock);
     return err;
 }
+
+esp_err_t ttrade_app_validate_watchlist(const char *const *codes, size_t count)
+{
+    if ((!codes && count) || count > TTR_MAX_SYMBOLS || !s_account_ready)
+        return ESP_ERR_INVALID_ARG;
+    if (xSemaphoreTake(s_account_lock, pdMS_TO_TICKS(250)) != pdTRUE)
+        return ESP_ERR_TIMEOUT;
+    esp_err_t err = ESP_OK;
+    for (size_t i = 0; i < s_account.holding_count && err == ESP_OK; ++i) {
+        const ttr_holding_t *holding = &s_account.holdings[i];
+        if (holding->total_shares <= 0) continue;
+        bool found = false;
+        for (size_t j = 0; j < count; ++j) {
+            if (codes[j] && strcmp(codes[j], holding->code) == 0) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) err = ESP_ERR_INVALID_STATE;
+    }
+    xSemaphoreGive(s_account_lock);
+    return err;
+}
