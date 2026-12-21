@@ -61,6 +61,8 @@ esp_err_t ttr_market_set_watchlist(const char *const *codes, size_t count)
     s_watchlist_count = count;
     s_quote_count = 0;
     memset(s_quotes, 0, sizeof(s_quotes));
+    s_state = count == 0 ? TTR_MARKET_WAIT_WATCHLIST : TTR_MARKET_WAIT_WIFI;
+    s_last_error = ESP_OK;
     xSemaphoreGive(s_lock);
     return ESP_OK;
 }
