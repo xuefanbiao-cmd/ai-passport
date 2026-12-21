@@ -160,7 +160,7 @@ static esp_err_t refresh_calendar_if_needed(void)
         return ESP_OK;
     }
     if (s_calendar_attempt_day == today &&
-        now_us - s_calendar_attempt_us < 3600LL * 1000000LL) {
+        now_us - s_calendar_attempt_us < 600LL * 1000000LL) {
         xSemaphoreGive(s_lock);
         return ESP_ERR_NOT_FINISHED;
     }
