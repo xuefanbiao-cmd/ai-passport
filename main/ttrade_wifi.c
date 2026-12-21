@@ -325,7 +325,7 @@ static esp_err_t host_start(void)
     return err;
 }
 
-static void demo_stop(void)
+static esp_err_t demo_stop(void)
 {
     s_ble_connected = false;
     ttrade_wifi_security_deinit();
@@ -335,18 +335,16 @@ static void demo_stop(void)
             esp_blufi_gatt_svr_deinit();
             s_gatt_initialized = false;
         }
-        bool host_stopped = !s_host_running;
         if (s_host_running) {
             int rc = nimble_port_stop();
-            if (rc == 0) {
-                xSemaphoreTake(s_host_stopped, portMAX_DELAY);
-                host_stopped = true;
-            } else {
-                ESP_LOGE(TAG, "nimble_port_stop failed: %d", rc);
+            if (rc != 0) {
+                ESP_LOGE(TAG, "nimble_port_stop failed: %d; preserving host resources", rc);
+                return ESP_FAIL;
             }
+            if (s_host_stopped) xSemaphoreTake(s_host_stopped, portMAX_DELAY);
+            s_host_running = false;
         }
-        if (host_stopped) nimble_port_deinit();
-        s_host_running = false;
+        nimble_port_deinit();
         if (s_profile_initialized) {
             esp_blufi_profile_deinit();
             s_profile_initialized = false;
@@ -362,9 +360,10 @@ static void demo_stop(void)
         s_host_stopped = NULL;
     }
     if (s_wifi_started) {
-        esp_wifi_scan_stop();
-        esp_wifi_disconnect();
-        esp_wifi_stop();
+        (void)esp_wifi_scan_stop();
+        (void)esp_wifi_disconnect();
+        esp_err_t err = esp_wifi_stop();
+        if (err != ESP_OK) return err;
         s_wifi_started = false;
     }
     if (s_ip_handler_registered) {
@@ -378,14 +377,21 @@ static void demo_stop(void)
         s_wifi_handler_registered = false;
     }
     if (s_wifi_initialized) {
-        esp_wifi_deinit();
+        esp_err_t err = esp_wifi_deinit();
+        if (err != ESP_OK) return err;
         s_wifi_initialized = false;
     }
     if (s_sta_netif) {
         esp_netif_destroy_default_wifi(s_sta_netif);
         s_sta_netif = NULL;
     }
+    memset(&s_sta_config, 0, sizeof(s_sta_config));
+    memset(s_ip, 0, sizeof(s_ip));
+    s_wifi_connecting = false;
+    s_wifi_got_ip = false;
+    s_reconnect_after_disconnect = false;
     s_state = TTR_WIFI_OFF;
+    return ESP_OK;
 }
 
 esp_err_t ttrade_wifi_start(void)
@@ -402,7 +408,9 @@ esp_err_t ttrade_wifi_start(void)
         s_error = err;
         s_state = TTR_WIFI_FAILED;
         ESP_LOGE(TAG, "BLUFI start failed: %s", esp_err_to_name(err));
-        demo_stop();
+        esp_err_t cleanup_err = demo_stop();
+        if (cleanup_err != ESP_OK)
+            ESP_LOGE(TAG, "BLUFI partial cleanup failed: %s", esp_err_to_name(cleanup_err));
         return err;
     }
     return ESP_OK;
@@ -410,8 +418,7 @@ esp_err_t ttrade_wifi_start(void)
 
 esp_err_t ttrade_wifi_stop(void)
 {
-    demo_stop();
-    return ESP_OK;
+    return demo_stop();
 }
 
 ttr_wifi_state_t ttrade_wifi_get_state(void)
