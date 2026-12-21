@@ -144,6 +144,10 @@ run_static_checks() {
             "${test_dir}/test_demo_${demo}_runtime"
         done
     fi
+    "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Imain \
+        tests/test_ttrade_core.c main/ttrade_core.c \
+        -o "${test_dir}/test_ttrade_core"
+    "${test_dir}/test_ttrade_core"
     PYTHONDONTWRITEBYTECODE=1 python3 tests/test_battery_profile.py
     if [[ "${demo_present}" == 1 ]]; then
         PYTHONDONTWRITEBYTECODE=1 python3 tests/test_deep_sleep_contract.py
