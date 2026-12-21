@@ -36,8 +36,8 @@ The screen uses English text and the configured Montserrat fonts; it does not cl
 - Trade screen: UP/DOWN changes quantity in 100-share steps; OK switches BUY/SELL; hold OK confirms a simulated trade; hold UP returns to the watchlist.
 - The initial simulated cash balance is CNY 100,000.00 when no saved account exists.
 - Initial base positions supplied during setup are treated as already sellable.
-- Same-day simulated buys are not sellable on the same day. They become sellable when a later market-data trade date is rolled into the account.
-- A trade is blocked when the selected quote is missing, older than 90 seconds, or lacks a valid source timestamp.
+- Same-day simulated buys are not sellable on the same day. They become sellable when a later calendar-confirmed trading date is rolled into the account.
+- A trade is blocked when the selected quote is missing, its local receipt age exceeds 90 seconds, the official calendar is unavailable, or the device is outside a verified continuous trading session.
 - A successful trade is committed to NVS. If persistence fails, the in-memory account is rolled back.
 
 ## Market-data behavior
