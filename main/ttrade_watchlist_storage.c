@@ -67,9 +67,11 @@ esp_err_t ttrade_watchlist_load(char codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN], size_
     size_t size = sizeof(record);
     nvs_handle_t handle;
     esp_err_t err = nvs_open("ttrade", NVS_READONLY, &handle);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_ERR_NOT_FOUND;
     if (err != ESP_OK) return err;
     err = nvs_get_blob(handle, WATCHLIST_KEY, &record, &size);
     nvs_close(handle);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_ERR_NOT_FOUND;
     if (err != ESP_OK) return err;
     if (size != sizeof(record) || record.magic != WATCHLIST_MAGIC ||
         record.version != WATCHLIST_VERSION || record.count > TTR_MAX_SYMBOLS ||
