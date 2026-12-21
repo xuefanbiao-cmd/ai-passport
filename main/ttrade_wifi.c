@@ -1,4 +1,5 @@
-// BLUFI over NimBLE: receive Wi-Fi STA credentials from EspBlufi mobile apps.
+// BLUFI STA service adapted from the repository's demo/blufi-provisioning reference.
+// Retained for compatibility with the existing FoloToy provisioning mini program.
 #include "ttrade_wifi.h"
 #include "ttrade_wifi_security.h"
 #include "demo_radio.h"
