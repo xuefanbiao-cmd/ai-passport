@@ -15,6 +15,9 @@
 #define THS_BASE_URL "https://fuyao.aicubes.cn"
 #define THS_SNAPSHOT_PATH "/api/a-share/prices/snapshot"
 #define THS_HTTP_TIMEOUT_MS 8000
+#define THS_SNAPSHOT_RESPONSE_BYTES 4096
+#define THS_DAILY_RESPONSE_BYTES 12288
+#define THS_CALENDAR_RESPONSE_BYTES 16384
 
 static const char *TAG = "ttrade_ths";
 static char s_api_key[TTR_THS_API_KEY_MAX_LEN];
@@ -22,10 +25,31 @@ static bool s_api_key_set;
 static portMUX_TYPE s_api_key_mux = portMUX_INITIALIZER_UNLOCKED;
 
 typedef struct {
-    char body[TTR_THS_MAX_RESPONSE_BYTES + 1];
+    char *body;
+    size_t capacity;
     size_t used;
     bool overflow;
 } response_buffer_t;
+
+static response_buffer_t *response_create(size_t capacity)
+{
+    response_buffer_t *response = calloc(1, sizeof(*response));
+    if (!response) return NULL;
+    response->body = calloc(1, capacity + 1);
+    if (!response->body) {
+        response_destroy(response);
+        return NULL;
+    }
+    response->capacity = capacity;
+    return response;
+}
+
+static void response_destroy(response_buffer_t *response)
+{
+    if (!response) return;
+    free(response->body);
+    response_destroy(response);
+}
 
 static bool valid_code(const char *code)
 {
@@ -64,7 +88,7 @@ static esp_err_t http_event_handler(esp_http_client_event_t *event)
 
     if (event->event_id == HTTP_EVENT_ON_DATA && event->data && event->data_len > 0) {
         const size_t incoming = (size_t)event->data_len;
-        if (incoming > TTR_THS_MAX_RESPONSE_BYTES - response->used) {
+        if (incoming > response->capacity - response->used) {
             response->overflow = true;
             return ESP_FAIL;
         }
@@ -141,7 +165,7 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
                                  THS_BASE_URL, THS_SNAPSHOT_PATH, query_codes);
     if (url_len < 0 || (size_t)url_len >= sizeof(url)) return ESP_ERR_INVALID_SIZE;
 
-    response_buffer_t *response = calloc(1, sizeof(*response));
+    response_buffer_t *response = response_create(THS_SNAPSHOT_RESPONSE_BYTES);
     if (!response) return ESP_ERR_NO_MEM;
     esp_http_client_config_t config = {
         .url = url,
@@ -155,7 +179,7 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
         .keep_alive_enable = false,
     };
     esp_http_client_handle_t client = esp_http_client_init(&config);
-    if (!client) { free(response); return ESP_ERR_NO_MEM; }
+    if (!client) { response_destroy(response); return ESP_ERR_NO_MEM; }
 
     char api_key[TTR_THS_API_KEY_MAX_LEN] = { 0 };
     portENTER_CRITICAL(&s_api_key_mux);
@@ -164,7 +188,7 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
     portEXIT_CRITICAL(&s_api_key_mux);
     if (!key_configured) {
         esp_http_client_cleanup(client);
-        free(response);
+        response_destroy(response);
         return ESP_ERR_INVALID_STATE;
     }
     esp_err_t err = esp_http_client_set_header(client, "X-api-key", api_key);
@@ -177,22 +201,22 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
     esp_http_client_cleanup(client);
 
     if (response->overflow) {
-        free(response);
+        response_destroy(response);
         return ESP_ERR_INVALID_SIZE;
     }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "HTTPS request failed: %s", esp_err_to_name(err));
-        free(response);
+        response_destroy(response);
         return err;
     }
     if (status != 200) {
         ESP_LOGW(TAG, "HTTP status %d", status);
-        free(response);
+        response_destroy(response);
         return status == 429 ? ESP_ERR_TIMEOUT : ESP_FAIL;
     }
 
     cJSON *root = cJSON_ParseWithLength(response->body, response->used);
-    free(response);
+    response_destroy(response);
     if (!root) return ESP_ERR_INVALID_RESPONSE;
 
     const cJSON *api_code = cJSON_GetObjectItemCaseSensitive(root, "code");
@@ -285,7 +309,7 @@ esp_err_t ttr_ths_fetch_daily_bars(const char *code, int64_t start_ms, int64_t e
         THS_BASE_URL, thscode, (long long)start_ms, (long long)end_ms);
     if (url_len < 0 || (size_t)url_len >= sizeof(url)) return ESP_ERR_INVALID_SIZE;
 
-    response_buffer_t *response = calloc(1, sizeof(*response));
+    response_buffer_t *response = response_create(THS_DAILY_RESPONSE_BYTES);
     if (!response) return ESP_ERR_NO_MEM;
     esp_http_client_config_t config = {
         .url = url,
@@ -300,7 +324,7 @@ esp_err_t ttr_ths_fetch_daily_bars(const char *code, int64_t start_ms, int64_t e
     };
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (!client) {
-        free(response);
+        response_destroy(response);
         return ESP_ERR_NO_MEM;
     }
 
@@ -311,7 +335,7 @@ esp_err_t ttr_ths_fetch_daily_bars(const char *code, int64_t start_ms, int64_t e
     portEXIT_CRITICAL(&s_api_key_mux);
     if (!key_configured) {
         esp_http_client_cleanup(client);
-        free(response);
+        response_destroy(response);
         return ESP_ERR_INVALID_STATE;
     }
     esp_err_t err = esp_http_client_set_header(client, "X-api-key", api_key);
@@ -323,22 +347,22 @@ esp_err_t ttr_ths_fetch_daily_bars(const char *code, int64_t start_ms, int64_t e
     const int status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
     if (response->overflow) {
-        free(response);
+        response_destroy(response);
         return ESP_ERR_INVALID_SIZE;
     }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Historical HTTPS request failed: %s", esp_err_to_name(err));
-        free(response);
+        response_destroy(response);
         return err;
     }
     if (status != 200) {
         ESP_LOGW(TAG, "Historical HTTP status %d", status);
-        free(response);
+        response_destroy(response);
         return status == 429 ? ESP_ERR_TIMEOUT : ESP_FAIL;
     }
 
     cJSON *root = cJSON_ParseWithLength(response->body, response->used);
-    free(response);
+    response_destroy(response);
     if (!root) return ESP_ERR_INVALID_RESPONSE;
 
     const cJSON *api_code = cJSON_GetObjectItemCaseSensitive(root, "code");
@@ -394,7 +418,7 @@ esp_err_t ttr_ths_fetch_trading_days(uint32_t *days, size_t day_capacity,
 
     char url[160];
     snprintf(url, sizeof(url), "%s/api/a-share/calendar/trading-days", THS_BASE_URL);
-    response_buffer_t *response = calloc(1, sizeof(*response));
+    response_buffer_t *response = response_create(THS_CALENDAR_RESPONSE_BYTES);
     if (!response) return ESP_ERR_NO_MEM;
     esp_http_client_config_t config = {
         .url = url,
@@ -409,7 +433,7 @@ esp_err_t ttr_ths_fetch_trading_days(uint32_t *days, size_t day_capacity,
     };
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (!client) {
-        free(response);
+        response_destroy(response);
         return ESP_ERR_NO_MEM;
     }
 
@@ -420,7 +444,7 @@ esp_err_t ttr_ths_fetch_trading_days(uint32_t *days, size_t day_capacity,
     portEXIT_CRITICAL(&s_api_key_mux);
     if (!key_configured) {
         esp_http_client_cleanup(client);
-        free(response);
+        response_destroy(response);
         return ESP_ERR_INVALID_STATE;
     }
     esp_err_t err = esp_http_client_set_header(client, "X-api-key", api_key);
@@ -432,22 +456,22 @@ esp_err_t ttr_ths_fetch_trading_days(uint32_t *days, size_t day_capacity,
     const int status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
     if (response->overflow) {
-        free(response);
+        response_destroy(response);
         return ESP_ERR_INVALID_SIZE;
     }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Trading-calendar HTTPS request failed: %s", esp_err_to_name(err));
-        free(response);
+        response_destroy(response);
         return err;
     }
     if (status != 200) {
         ESP_LOGW(TAG, "Trading-calendar HTTP status %d", status);
-        free(response);
+        response_destroy(response);
         return status == 429 ? ESP_ERR_TIMEOUT : ESP_FAIL;
     }
 
     cJSON *root = cJSON_ParseWithLength(response->body, response->used);
-    free(response);
+    response_destroy(response);
     if (!root) return ESP_ERR_INVALID_RESPONSE;
     const cJSON *api_code = cJSON_GetObjectItemCaseSensitive(root, "code");
     const cJSON *data = cJSON_GetObjectItemCaseSensitive(root, "data");
