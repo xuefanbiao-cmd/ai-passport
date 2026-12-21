@@ -1,6 +1,7 @@
 #include "ttrade_key_input.h"
 
 #include "ttrade_market.h"
+#include "ttrade_app.h"
 #include "ttrade_ths_api.h"
 #include "ttrade_watchlist_storage.h"
 #include "esp_log.h"
@@ -135,6 +136,100 @@ static void configure_watchlist(void)
     wipe(saved, sizeof(saved));
 }
 
+static bool parse_positive_long(const char *text, int32_t *value)
+{
+    if (!text || !*text || !value) return false;
+    long parsed = 0;
+    for (const char *p = text; *p; ++p) {
+        if (*p < '0' || *p > '9') return false;
+        if (parsed > (INT32_MAX - (*p - '0')) / 10) return false;
+        parsed = parsed * 10 + (*p - '0');
+    }
+    if (parsed <= 0) return false;
+    *value = (int32_t)parsed;
+    return true;
+}
+
+static bool parse_yuan_fen(const char *text, int64_t *fen)
+{
+    if (!text || !*text || !fen) return false;
+    int64_t whole = 0;
+    int decimals = 0;
+    bool dot = false;
+    for (const char *p = text; *p; ++p) {
+        if (*p == '.' && !dot) { dot = true; continue; }
+        if (*p < '0' || *p > '9') return false;
+        if (!dot) {
+            if (whole > (INT64_MAX / 100 - (*p - '0')) / 10) return false;
+            whole = whole * 10 + (*p - '0');
+        } else {
+            if (decimals >= 2) return false;
+            *fen = decimals == 0 ? (*p - '0') * 10 : *fen + (*p - '0');
+            ++decimals;
+        }
+    }
+    if (whole <= 0) return false;
+    int64_t cents = decimals == 0 ? 0 : *fen;
+    if (whole > (INT64_MAX - cents) / 100) return false;
+    *fen = whole * 100 + cents;
+    return *fen > 0;
+}
+
+static void configure_base_positions(void)
+{
+    char line[WATCHLIST_INPUT_MAX + 1] = { 0 };
+    for (;;) {
+        bool overflow = false;
+        printf("[TTR] Optional initial base positions: code:shares:avgCostYuan;...\r\n");
+        printf("      Example: 600519:100:1500.00;000001:200:12.34\r\n");
+        printf("      Press Enter to skip.\r\n> ");
+        fflush(stdout);
+        bool has_input = read_hidden_line(line, sizeof(line), false, &overflow);
+        if (!has_input && !overflow) break;
+        if (overflow) {
+            printf("[TTR] Input too long or contains unsupported characters. Try again.\r\n");
+            continue;
+        }
+
+        bool valid = true;
+        char copy[WATCHLIST_INPUT_MAX + 1];
+        memcpy(copy, line, strlen(line) + 1);
+        char *save = NULL;
+        for (char *token = strtok_r(copy, ";", &save); token;
+             token = strtok_r(NULL, ";", &save)) {
+            char *first = strchr(token, ':');
+            char *second = first ? strchr(first + 1, ':') : NULL;
+            if (!first || !second || strchr(second + 1, ':')) { valid = false; break; }
+            *first++ = 0;
+            *second++ = 0;
+            if (strlen(token) != 6) { valid = false; break; }
+            for (size_t i = 0; i < 6; ++i)
+                if (token[i] < '0' || token[i] > '9') valid = false;
+            if (!valid || (token[0] != '6' && token[0] != '0' &&
+                           token[0] != '2' && token[0] != '3')) { valid = false; break; }
+            int32_t shares = 0;
+            int64_t cost_fen = 0;
+            if (!parse_positive_long(first, &shares) || !parse_yuan_fen(second, &cost_fen)) {
+                valid = false;
+                break;
+            }
+            esp_err_t err = ttrade_app_add_base_holding(token, shares, cost_fen);
+            if (err != ESP_OK) {
+                printf("[TTR] Could not add %s: %s (check duplicate/capacity).\r\n",
+                       token, esp_err_to_name(err));
+                valid = false;
+                break;
+            }
+        }
+        if (valid) {
+            printf("[TTR] Base positions saved.\r\n");
+            break;
+        }
+        printf("[TTR] Invalid or partially applied base-position list; review account before retry.\r\n");
+    }
+    wipe(line, sizeof(line));
+}
+
 static void key_input_task(void *arg)
 {
     (void)arg;
@@ -157,6 +252,7 @@ static void key_input_task(void *arg)
             printf("[THS] API key accepted; value is not stored in flash or logs.\r\n");
             ESP_LOGI(TAG, "Financial API key configured in RAM");
             configure_watchlist();
+            configure_base_positions();
             break;
         }
         printf("[THS] Key rejected. Try again.\r\n");
