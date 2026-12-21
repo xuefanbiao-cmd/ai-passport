@@ -11,7 +11,7 @@
 
 #define MARKET_TASK_STACK 6144
 #define MARKET_TASK_PRIORITY 4
-#define MARKET_REFRESH_SECONDS 30
+#define MARKET_REFRESH_SECONDS 60
 #define MARKET_MAX_BACKOFF_SECONDS 300
 
 static const char *TAG = "ttrade_market";
