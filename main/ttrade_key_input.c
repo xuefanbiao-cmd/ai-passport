@@ -154,6 +154,7 @@ static bool parse_yuan_fen(const char *text, int64_t *fen)
 {
     if (!text || !*text || !fen) return false;
     int64_t whole = 0;
+    *fen = 0;
     int decimals = 0;
     bool dot = false;
     for (const char *p = text; *p; ++p) {
@@ -180,23 +181,28 @@ static void configure_base_positions(void)
     char line[WATCHLIST_INPUT_MAX + 1] = { 0 };
     for (;;) {
         bool overflow = false;
-        printf("[TTR] Optional initial base positions: code:shares:avgCostYuan;...\r\n");
-        printf("      Example: 600519:100:1500.00;000001:200:12.34\r\n");
-        printf("      Press Enter to skip.\r\n> ");
+        printf("[TTR] Optional initial base positions: code:shares:avgCostYuan;...\\r\\n");
+        printf("      Example: 600519:100:1500.00;000001:200:12.34\\r\\n");
+        printf("      Press Enter to skip.\\r\\n> ");
         fflush(stdout);
         bool has_input = read_hidden_line(line, sizeof(line), false, &overflow);
         if (!has_input && !overflow) break;
         if (overflow) {
-            printf("[TTR] Input too long or contains unsupported characters. Try again.\r\n");
+            printf("[TTR] Input too long or contains unsupported characters. Try again.\\r\\n");
             continue;
         }
 
-        bool valid = true;
         char copy[WATCHLIST_INPUT_MAX + 1];
         memcpy(copy, line, strlen(line) + 1);
+        char codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN] = { 0 };
+        int32_t shares[TTR_MAX_SYMBOLS] = { 0 };
+        int64_t costs[TTR_MAX_SYMBOLS] = { 0 };
+        size_t count = 0;
+        bool valid = true;
         char *save = NULL;
         for (char *token = strtok_r(copy, ";", &save); token;
              token = strtok_r(NULL, ";", &save)) {
+            if (count >= TTR_MAX_SYMBOLS) { valid = false; break; }
             char *first = strchr(token, ':');
             char *second = first ? strchr(first + 1, ':') : NULL;
             if (!first || !second || strchr(second + 1, ':')) { valid = false; break; }
@@ -207,25 +213,22 @@ static void configure_base_positions(void)
                 if (token[i] < '0' || token[i] > '9') valid = false;
             if (!valid || (token[0] != '6' && token[0] != '0' &&
                            token[0] != '2' && token[0] != '3')) { valid = false; break; }
-            int32_t shares = 0;
-            int64_t cost_fen = 0;
-            if (!parse_positive_long(first, &shares) || !parse_yuan_fen(second, &cost_fen)) {
-                valid = false;
+            if (!parse_positive_long(first, &shares[count]) ||
+                !parse_yuan_fen(second, &costs[count])) { valid = false; break; }
+            memcpy(codes[count], token, 7);
+            ++count;
+        }
+        if (valid && count > 0) {
+            esp_err_t err = ttrade_app_add_base_positions(codes, shares, costs, count);
+            if (err == ESP_OK) {
+                printf("[TTR] %u base positions saved.\\r\\n", (unsigned)count);
                 break;
             }
-            esp_err_t err = ttrade_app_add_base_holding(token, shares, cost_fen);
-            if (err != ESP_OK) {
-                printf("[TTR] Could not add %s: %s (check duplicate/capacity).\r\n",
-                       token, esp_err_to_name(err));
-                valid = false;
-                break;
-            }
+            printf("[TTR] Could not save base positions: %s (check duplicates/capacity).\\r\\n",
+                   esp_err_to_name(err));
+        } else {
+            printf("[TTR] Invalid base-position list. No changes were saved.\\r\\n");
         }
-        if (valid) {
-            printf("[TTR] Base positions saved.\r\n");
-            break;
-        }
-        printf("[TTR] Invalid or partially applied base-position list; review account before retry.\r\n");
     }
     wipe(line, sizeof(line));
 }
