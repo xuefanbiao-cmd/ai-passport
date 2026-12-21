@@ -7,6 +7,8 @@ idf_component_register(
          "ttrade_wifi_security.c"
          "ttrade_market.c"
          "ttrade_key_input.c"
+         "ttrade_watchlist_storage.c"
+         "ttrade_app.c"
          "demo_navigation.c"
          "ui_pixel.c"
          "ui_pixel_math.c"
