@@ -12,7 +12,6 @@
 #define THS_BASE_URL "https://fuyao.aicubes.cn"
 #define THS_SNAPSHOT_PATH "/api/a-share/prices/snapshot"
 #define THS_HTTP_TIMEOUT_MS 8000
-#define THS_RETRY_COUNT 0
 
 static const char *TAG = "ttrade_ths";
 static char s_api_key[TTR_THS_API_KEY_MAX_LEN];
@@ -30,7 +29,8 @@ static bool valid_code(const char *code)
     for (size_t i = 0; i < 6; ++i) {
         if (code[i] < '0' || code[i] > '9') return false;
     }
-    return true;
+    return code[0] == '6' || code[0] == '0' ||
+           code[0] == '2' || code[0] == '3';
 }
 
 static bool yuan_to_fen(const cJSON *value, int64_t *fen)
@@ -102,6 +102,8 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
     if (!codes || !quotes || !quote_count || !data_timestamp_ms ||
         code_count == 0 || code_count > TTR_MAX_SYMBOLS || quote_capacity < code_count)
         return ESP_ERR_INVALID_ARG;
+    *quote_count = 0;
+    *data_timestamp_ms = 0;
     if (!s_api_key_set) return ESP_ERR_INVALID_STATE;
 
     char query_codes[TTR_MAX_SYMBOLS * 12] = { 0 };
@@ -111,7 +113,7 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
         for (size_t j = 0; j < i; ++j) {
             if (strcmp(codes[i], codes[j]) == 0) return ESP_ERR_INVALID_ARG;
         }
-        const char *suffix = (codes[i][0] == '6' || codes[i][0] == '9') ? ".SH" : ".SZ";
+        const char *suffix = codes[i][0] == '6' ? ".SH" : ".SZ";
         const int written = snprintf(query_codes + query_used, sizeof(query_codes) - query_used,
                                      "%s%s%s", i ? "," : "", codes[i], suffix);
         if (written < 0 || (size_t)written >= sizeof(query_codes) - query_used)
@@ -146,11 +148,11 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
     const int status = esp_http_client_get_status_code(client);
     esp_http_client_cleanup(client);
 
+    if (response.overflow) return ESP_ERR_INVALID_SIZE;
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "HTTPS request failed: %s", esp_err_to_name(err));
         return err;
     }
-    if (response.overflow) return ESP_ERR_INVALID_SIZE;
     if (status != 200) {
         ESP_LOGW(TAG, "HTTP status %d", status);
         return status == 429 ? ESP_ERR_TIMEOUT : ESP_FAIL;
@@ -190,10 +192,11 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
         if (!cJSON_IsString(thscode) || !last || !previous || !turnover || !volume) continue;
 
         const char *code = thscode->valuestring;
-        if (strlen(code) < 9 || code[6] != '.') continue;
+        if (strlen(code) != 9 || code[6] != '.') continue;
         bool requested = false;
         for (size_t i = 0; i < code_count; ++i) {
-            if (strncmp(code, codes[i], 6) == 0) {
+            const char expected_suffix = codes[i][0] == '6' ? 'H' : 'Z';
+            if (strncmp(code, codes[i], 6) == 0 && code[8] == expected_suffix) {
                 requested = true;
                 break;
             }
