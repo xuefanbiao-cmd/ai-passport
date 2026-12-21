@@ -57,4 +57,4 @@ esp_err_t ttr_market_get_indicators(const char *code, ttr_market_indicators_t *o
 esp_err_t ttr_market_get_watchlist(char codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN], size_t *count);
 void ttr_market_get_status(ttr_market_status_t *out);
 /* Returns true only inside a calendar-confirmed A-share continuous session. */
-bool ttr_market_get_trade_clock(uint32_t *trade_day, uint32_t *timestamp);
+bool ttr_market_get_trade_clock(int64_t source_timestamp_ms, uint32_t *trade_day, uint32_t *timestamp);
