@@ -12,6 +12,7 @@ extern "C" {
 #define TTR_THS_API_KEY_MAX_LEN 256
 #define TTR_THS_MAX_RESPONSE_BYTES 12288
 #define TTR_THS_MAX_DAILY_BARS 60
+#define TTR_THS_MAX_TRADING_DAYS 300
 
 typedef struct {
     char code[TTR_CODE_LEN];
@@ -51,6 +52,10 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
 esp_err_t ttr_ths_fetch_daily_bars(const char *code, int64_t start_ms, int64_t end_ms,
                                    ttr_ths_daily_bar_t *bars, size_t bar_capacity,
                                    size_t *bar_count, int64_t *data_timestamp_ms);
+
+/* Fetch the official rolling one-year A-share trading calendar (YYYYMMDD values). */
+esp_err_t ttr_ths_fetch_trading_days(uint32_t *days, size_t day_capacity,
+                                     size_t *day_count, int64_t *data_timestamp_ms);
 
 #ifdef __cplusplus
 }
