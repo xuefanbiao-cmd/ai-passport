@@ -259,3 +259,126 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
     *data_timestamp_ms = api_timestamp;
     return parsed_count > 0 ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
+
+esp_err_t ttr_ths_fetch_daily_bars(const char *code, int64_t start_ms, int64_t end_ms,
+                                   ttr_ths_daily_bar_t *bars, size_t bar_capacity,
+                                   size_t *bar_count, int64_t *data_timestamp_ms)
+{
+    if (!valid_code(code) || !bars || bar_capacity == 0 ||
+        bar_capacity > TTR_THS_MAX_DAILY_BARS || !bar_count ||
+        !data_timestamp_ms || start_ms < 0 || end_ms <= start_ms ||
+        end_ms - start_ms > 10LL * 366LL * 24LL * 60LL * 60LL * 1000LL)
+        return ESP_ERR_INVALID_ARG;
+    *bar_count = 0;
+    *data_timestamp_ms = 0;
+    if (!ttr_ths_api_has_key()) return ESP_ERR_INVALID_STATE;
+
+    const char *suffix = code[0] == '6' ? ".SH" :
+                         ((code[0] == '4' || code[0] == '8') ? ".BJ" : ".SZ");
+    char thscode[10];
+    int code_len = snprintf(thscode, sizeof(thscode), "%s%s", code, suffix);
+    if (code_len < 0 || (size_t)code_len >= sizeof(thscode)) return ESP_ERR_INVALID_SIZE;
+
+    char url[512];
+    int url_len = snprintf(url, sizeof(url),
+        "%s/api/a-share/prices/historical?thscode=%s&interval=1d&start=%lld&end=%lld&adjust=forward",
+        THS_BASE_URL, thscode, (long long)start_ms, (long long)end_ms);
+    if (url_len < 0 || (size_t)url_len >= sizeof(url)) return ESP_ERR_INVALID_SIZE;
+
+    response_buffer_t *response = calloc(1, sizeof(*response));
+    if (!response) return ESP_ERR_NO_MEM;
+    esp_http_client_config_t config = {
+        .url = url,
+        .method = HTTP_METHOD_GET,
+        .timeout_ms = THS_HTTP_TIMEOUT_MS,
+        .event_handler = http_event_handler,
+        .user_data = response,
+        .buffer_size = 1024,
+        .buffer_size_tx = 512,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .keep_alive_enable = false,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (!client) {
+        free(response);
+        return ESP_ERR_NO_MEM;
+    }
+
+    char api_key[TTR_THS_API_KEY_MAX_LEN] = { 0 };
+    portENTER_CRITICAL(&s_api_key_mux);
+    bool key_configured = s_api_key_set;
+    if (key_configured) memcpy(api_key, s_api_key, sizeof(api_key));
+    portEXIT_CRITICAL(&s_api_key_mux);
+    if (!key_configured) {
+        esp_http_client_cleanup(client);
+        free(response);
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = esp_http_client_set_header(client, "X-api-key", api_key);
+    volatile char *key_wipe = api_key;
+    for (size_t i = 0; i < sizeof(api_key); ++i) key_wipe[i] = 0;
+    if (err == ESP_OK) err = esp_http_client_set_header(client, "Accept", "application/json");
+    if (err == ESP_OK) err = esp_http_client_perform(client);
+
+    const int status = esp_http_client_get_status_code(client);
+    esp_http_client_cleanup(client);
+    if (response->overflow) {
+        free(response);
+        return ESP_ERR_INVALID_SIZE;
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Historical HTTPS request failed: %s", esp_err_to_name(err));
+        free(response);
+        return err;
+    }
+    if (status != 200) {
+        ESP_LOGW(TAG, "Historical HTTP status %d", status);
+        free(response);
+        return status == 429 ? ESP_ERR_TIMEOUT : ESP_FAIL;
+    }
+
+    cJSON *root = cJSON_ParseWithLength(response->body, response->used);
+    free(response);
+    if (!root) return ESP_ERR_INVALID_RESPONSE;
+
+    const cJSON *api_code = cJSON_GetObjectItemCaseSensitive(root, "code");
+    const cJSON *data = cJSON_GetObjectItemCaseSensitive(root, "data");
+    const cJSON *timestamp = cJSON_GetObjectItemCaseSensitive(data, "timestamp");
+    const cJSON *items = cJSON_GetObjectItemCaseSensitive(data, "item");
+    int64_t api_timestamp = 0;
+    bool timestamp_valid = cJSON_IsNull(timestamp) ||
+                           number_to_nonnegative_i64(timestamp, &api_timestamp);
+    bool valid = cJSON_IsNumber(api_code) && api_code->valueint == 0 &&
+                 cJSON_IsArray(items) && timestamp_valid;
+    if (!valid) {
+        cJSON_Delete(root);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+
+    size_t parsed = 0;
+    int64_t previous_date_ms = 0;
+    const cJSON *item = NULL;
+    cJSON_ArrayForEach(item, items) {
+        const cJSON *date = cJSON_GetObjectItemCaseSensitive(item, "date_ms");
+        const cJSON *close = cJSON_GetObjectItemCaseSensitive(item, "close_price");
+        int64_t date_ms = 0, close_fen = 0;
+        if (!number_to_nonnegative_i64(date, &date_ms) ||
+            !yuan_to_fen(close, &close_fen) || close_fen <= 0 ||
+            (previous_date_ms > 0 && date_ms <= previous_date_ms)) continue;
+        previous_date_ms = date_ms;
+
+        ttr_ths_daily_bar_t bar = { .date_ms = date_ms,
+                                    .close_price_fen = close_fen };
+        if (parsed < bar_capacity) {
+            bars[parsed++] = bar;
+        } else {
+            memmove(bars, bars + 1, (bar_capacity - 1) * sizeof(*bars));
+            bars[bar_capacity - 1] = bar;
+        }
+    }
+
+    cJSON_Delete(root);
+    *bar_count = parsed;
+    *data_timestamp_ms = api_timestamp;
+    return parsed > 0 ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
