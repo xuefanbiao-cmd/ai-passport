@@ -65,21 +65,6 @@ static void money_text(char *out, size_t size, int64_t fen)
              (long long)(fen % 100));
 }
 
-static bool trade_clock_from_quote(const ttr_market_quote_t *quote,
-                                   uint32_t *trade_day, uint32_t *timestamp)
-{
-    if (!quote || quote->source_timestamp_ms <= 0 || !trade_day || !timestamp)
-        return false;
-    time_t seconds = (time_t)(quote->source_timestamp_ms / 1000);
-    struct tm tm_value;
-    if (!localtime_r(&seconds, &tm_value)) return false;
-    *trade_day = (uint32_t)(tm_value.tm_year + 1900) * 10000u +
-                 (uint32_t)(tm_value.tm_mon + 1) * 100u +
-                 (uint32_t)tm_value.tm_mday;
-    *timestamp = (uint32_t)seconds;
-    return *trade_day != 0;
-}
-
 static void build_ui(void)
 {
     s_screen = lv_obj_create(NULL);
@@ -174,7 +159,8 @@ static void ui_refresh(lv_timer_t *timer)
     if (market.state == TTR_MARKET_WAIT_KEY) market_text = "KEY NEEDED";
     else if (market.state == TTR_MARKET_WAIT_WATCHLIST) market_text = "WATCHLIST";
     else if (market.state == TTR_MARKET_FETCHING) market_text = "FETCHING";
-    else if (market.state == TTR_MARKET_READY) market_text = market.quote_stale ? "STALE" : "LIVE";
+    else if (market.state == TTR_MARKET_READY)
+        market_text = !market.calendar_ready ? "CAL WAIT" : (market.quote_stale ? "STALE" : "LIVE");
     else if (market.state == TTR_MARKET_ERROR) market_text = "MARKET ERROR";
 
     lv_label_set_text_fmt(s_status_label, "%s  |  %s", wifi_text, market_text);
@@ -301,9 +287,15 @@ static void trade_execute(void)
         set_notice("Quote is stale; trade blocked");
         return;
     }
+    ttr_market_status_t market;
+    ttr_market_get_status(&market);
+    if (!market.calendar_ready) {
+        set_notice("Trading calendar unavailable");
+        return;
+    }
     uint32_t trade_day = 0, timestamp = 0;
-    if (!trade_clock_from_quote(&quote, &trade_day, &timestamp)) {
-        set_notice("No valid market timestamp");
+    if (!ttr_market_get_trade_clock(&trade_day, &timestamp)) {
+        set_notice("Outside verified A-share session");
         return;
     }
     if (!s_account_ready || xSemaphoreTake(s_account_lock, pdMS_TO_TICKS(250)) != pdTRUE) {
