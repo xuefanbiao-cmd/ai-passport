@@ -219,15 +219,17 @@ static void ui_refresh(lv_timer_t *timer)
         else snprintf(vwap, sizeof(vwap), "--");
         lv_label_set_text_fmt(s_quote_label,
             "%s  (%u/%u)\nLAST  CNY %s\nPREV  CNY %s\nVWAP  CNY %s\nVOL %lld  AGE %us%s",
-            selected_code, (unsigned)(s_selected + 1), (unsigned)code_count,
+            selected_code, (unsigned)(selected + 1), (unsigned)code_count,
             last, prev, vwap, (long long)quote.quote.volume_shares,
             (unsigned)(market.quote_age_ms / 1000),
             market.quote_stale ? " STALE" : "");
     }
 
+    ttr_fee_config_t fee_config = { 0 };
     if (s_account_ready && xSemaphoreTake(s_account_lock, pdMS_TO_TICKS(30)) == pdTRUE) {
         char cash[24];
         money_text(cash, sizeof(cash), s_account.cash_fen);
+        fee_config = s_account.fees;
         const ttr_holding_t *holding = ttr_find_holding(&s_account, selected_code);
         int32_t total = holding ? holding->total_shares : 0;
         int32_t sellable = holding ? holding->sellable_shares : 0;
@@ -242,7 +244,7 @@ static void ui_refresh(lv_timer_t *timer)
     if (trade_page) {
         if (quote_err == ESP_OK) {
             int64_t amount = (int64_t)trade_shares * quote.quote.last_price_fen;
-            int64_t fee = ttr_estimate_fee(&s_account.fees, trade_side, amount);
+            int64_t fee = ttr_estimate_fee(&fee_config, trade_side, amount);
             char fee_text[24];
             money_text(fee_text, sizeof(fee_text), fee < 0 ? 0 : fee);
             lv_label_set_text_fmt(s_action_label,
@@ -257,33 +259,40 @@ static void ui_refresh(lv_timer_t *timer)
     }
 }
 
+static void set_notice(const char *message)
+{
+    portENTER_CRITICAL(&s_ui_mux);
+    snprintf(s_notice, sizeof(s_notice), "%s", message ? message : "");
+    portEXIT_CRITICAL(&s_ui_mux);
+}
+
 static void trade_execute(void)
 {
     char codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN] = { 0 };
     size_t count = 0;
     if (ttr_market_get_watchlist(codes, &count) != ESP_OK || count == 0 ||
         s_selected >= count) {
-        snprintf(s_notice, sizeof(s_notice), "Watchlist is empty");
+        set_notice("Watchlist is empty");
         return;
     }
     ttr_market_quote_t quote;
     if (ttr_market_get_quote(codes[s_selected], &quote) != ESP_OK) {
-        snprintf(s_notice, sizeof(s_notice), "No quote available");
+        set_notice("No quote available");
         return;
     }
     ttr_market_status_t market;
     ttr_market_get_status(&market);
     if (market.quote_stale) {
-        snprintf(s_notice, sizeof(s_notice), "Quote is stale; trade blocked");
+        set_notice("Quote is stale; trade blocked");
         return;
     }
     uint32_t trade_day = 0, timestamp = 0;
     if (!trade_clock_from_quote(&quote, &trade_day, &timestamp)) {
-        snprintf(s_notice, sizeof(s_notice), "No valid market timestamp");
+        set_notice("No valid market timestamp");
         return;
     }
     if (!s_account_ready || xSemaphoreTake(s_account_lock, pdMS_TO_TICKS(250)) != pdTRUE) {
-        snprintf(s_notice, sizeof(s_notice), "Account is unavailable");
+        set_notice("Account is unavailable");
         return;
     }
 
@@ -302,14 +311,20 @@ static void trade_execute(void)
         esp_err_t save_err = ttr_storage_save(&s_account);
         if (save_err != ESP_OK) {
             s_account = s_account_backup;
+            portENTER_CRITICAL(&s_ui_mux);
             snprintf(s_notice, sizeof(s_notice), "Save failed: %s", esp_err_to_name(save_err));
+            portEXIT_CRITICAL(&s_ui_mux);
         } else {
+            portENTER_CRITICAL(&s_ui_mux);
             snprintf(s_notice, sizeof(s_notice), "%s %ld shares simulated",
                      s_trade_side == TTR_BUY ? "BUY" : "SELL", (long)s_trade_shares);
+            portEXIT_CRITICAL(&s_ui_mux);
         }
     } else {
-        s_account = backup;
+        s_account = s_account_backup;
+        portENTER_CRITICAL(&s_ui_mux);
         snprintf(s_notice, sizeof(s_notice), "Trade rejected (%d)", (int)result);
+        portEXIT_CRITICAL(&s_ui_mux);
     }
     xSemaphoreGive(s_account_lock);
 }
