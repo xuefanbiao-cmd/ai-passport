@@ -1,6 +1,7 @@
 #include "ttrade_time.h"
 
 #include "esp_netif_sntp.h"
+#include "freertos/FreeRTOS.h"
 #include <time.h>
 
 #define TTR_TIME_VALID_EPOCH 1700000000LL
