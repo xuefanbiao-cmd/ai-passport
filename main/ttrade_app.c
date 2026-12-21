@@ -236,10 +236,16 @@ static void ui_refresh(lv_timer_t *timer)
         if (!account_snapshot_ok) {
             lv_label_set_text(s_action_label, "Account unavailable; trading disabled");
         } else if (quote_err == ESP_OK && !selected_quote_stale) {
-            int64_t amount = (int64_t)trade_shares * quote.quote.last_price_fen;
-            int64_t fee = ttr_estimate_fee(&fee_config, trade_side, amount);
+            int64_t fee = -1;
+            if (trade_shares > 0 &&
+                quote.quote.last_price_fen > 0 &&
+                quote.quote.last_price_fen <= INT64_MAX / trade_shares) {
+                int64_t amount = (int64_t)trade_shares * quote.quote.last_price_fen;
+                fee = ttr_estimate_fee(&fee_config, trade_side, amount);
+            }
             char fee_text[24];
-            money_text(fee_text, sizeof(fee_text), fee < 0 ? 0 : fee);
+            if (fee >= 0) money_text(fee_text, sizeof(fee_text), fee);
+            else snprintf(fee_text, sizeof(fee_text), "--");
             if (notice[0]) {
                 lv_label_set_text_fmt(s_action_label, "%s\n%s / HOLD OK",
                     notice, trade_side == TTR_BUY ? "BUY" : "SELL");
