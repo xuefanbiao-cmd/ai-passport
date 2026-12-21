@@ -30,7 +30,7 @@ static uint32_t crc32_bytes(const void *data, size_t size)
 
 static bool code_valid(const char *code)
 {
-    if (!code || memchr(code, '\\0', TTR_CODE_LEN) != code + 6) return false;
+    if (!code || memchr(code, '\0', TTR_CODE_LEN) != code + 6) return false;
     for (size_t i = 0; i < 6; ++i)
         if (code[i] < '0' || code[i] > '9') return false;
     return code[0] == '6' || code[0] == '0' || code[0] == '2' || code[0] == '3';
