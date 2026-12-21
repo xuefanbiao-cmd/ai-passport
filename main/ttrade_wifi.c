@@ -44,8 +44,8 @@ static bool s_profile_initialized;
 static volatile bool s_ble_connected;
 static volatile bool s_wifi_connecting;
 static volatile bool s_wifi_got_ip;
-static bool s_reconnect_after_disconnect;
-static uint8_t s_disconnect_retries;
+static volatile bool s_reconnect_after_disconnect;
+static volatile uint8_t s_disconnect_retries;
 static SemaphoreHandle_t s_host_stopped;
 
 static void send_wifi_report(esp_blufi_sta_conn_state_t state)
@@ -335,7 +335,6 @@ static esp_err_t demo_stop(void)
     s_wifi_connecting = false;
     s_wifi_got_ip = false;
     s_disconnect_retries = 3;
-    ttrade_wifi_security_deinit();
     if (s_host_initialized) {
         if (s_profile_initialized) esp_blufi_adv_stop();
         if (s_gatt_initialized) {
@@ -362,6 +361,7 @@ static esp_err_t demo_stop(void)
         }
         s_host_initialized = false;
     }
+    ttrade_wifi_security_deinit();
     if (s_host_stopped) {
         vSemaphoreDelete(s_host_stopped);
         s_host_stopped = NULL;
