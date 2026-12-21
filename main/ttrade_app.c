@@ -207,12 +207,23 @@ static void ui_refresh(lv_timer_t *timer)
                                             quote.quote.volume_shares, &vwap_fen);
         if (has_vwap) money_text(vwap, sizeof(vwap), vwap_fen);
         else snprintf(vwap, sizeof(vwap), "--");
+        ttr_market_indicators_t indicators = { 0 };
+        (void)ttr_market_get_indicators(selected_code, &indicators);
+        char rsi_text[12] = "--";
+        char macd_text[16] = "--";
+        if (indicators.rsi_valid)
+            snprintf(rsi_text, sizeof(rsi_text), "%.1f", indicators.rsi14);
+        if (indicators.macd_valid)
+            snprintf(macd_text, sizeof(macd_text), "%.2f", indicators.histogram / 100.0);
+        char age_text[12] = "--";
+        if (quote_age_ms >= 0)
+            snprintf(age_text, sizeof(age_text), "%us", (unsigned)(quote_age_ms / 1000));
         lv_label_set_text_fmt(s_quote_label,
-            "%s  (%u/%u)\nLAST  CNY %s\nPREV  CNY %s\nVWAP  CNY %s\nVOL %lld  AGE %us%s",
+            "%s  (%u/%u)\\nLAST  CNY %s\\nPREV  CNY %s\\nVWAP  CNY %s\\nD-RSI %s  D-MACD(H) %s\\nVOL %lld  AGE %s%s",
             selected_code, (unsigned)(selected + 1), (unsigned)code_count,
-            last, prev, vwap, (long long)quote.quote.volume_shares,
-            (unsigned)(market.quote_age_ms / 1000),
-            selected_quote_stale ? " STALE" : "");
+            last, prev, vwap, rsi_text, macd_text,
+            (long long)quote.quote.volume_shares,
+            age_text, selected_quote_stale ? " STALE" : "");
     }
 
     ttr_fee_config_t fee_config = { 0 };
