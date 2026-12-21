@@ -120,7 +120,9 @@ static void configure_watchlist(void)
             continue;
         }
         esp_err_t err = ttrade_watchlist_save(next, count);
-        if (err == ESP_OK) err = ttr_market_set_watchlist((const char *const *)next, count);
+        const char *next_ptrs[TTR_MAX_SYMBOLS] = { 0 };
+        for (size_t i = 0; i < count; ++i) next_ptrs[i] = next[i];
+        if (err == ESP_OK) err = ttr_market_set_watchlist(next_ptrs, count);
         if (err == ESP_OK) {
             printf("[TTR] Watchlist saved (%u symbols).\r\n", (unsigned)count);
             break;
