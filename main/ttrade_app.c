@@ -457,3 +457,29 @@ esp_err_t ttrade_app_add_base_holding(const char *code, int32_t shares,
     xSemaphoreGive(s_account_lock);
     return err;
 }
+
+esp_err_t ttrade_app_add_base_positions(const char codes[][TTR_CODE_LEN],
+                                        const int32_t *shares,
+                                        const int64_t *average_cost_fen,
+                                        size_t count)
+{
+    if ((!codes && count) || (!shares && count) || (!average_cost_fen && count) ||
+        count > TTR_MAX_SYMBOLS || !s_account_ready)
+        return ESP_ERR_INVALID_ARG;
+    if (xSemaphoreTake(s_account_lock, pdMS_TO_TICKS(500)) != pdTRUE)
+        return ESP_ERR_TIMEOUT;
+    s_account_backup = s_account;
+    esp_err_t err = ESP_OK;
+    for (size_t i = 0; i < count; ++i) {
+        if (shares[i] <= 0 || average_cost_fen[i] <= 0 ||
+            ttr_add_holding(&s_account, codes[i], codes[i], shares[i],
+                            average_cost_fen[i]) != TTR_OK) {
+            err = ESP_ERR_INVALID_ARG;
+            break;
+        }
+    }
+    if (err == ESP_OK) err = ttr_storage_save(&s_account);
+    if (err != ESP_OK) s_account = s_account_backup;
+    xSemaphoreGive(s_account_lock);
+    return err;
+}
