@@ -204,6 +204,8 @@ static void ui_refresh(lv_timer_t *timer)
     const char *selected_code = codes[selected];
     ttr_market_quote_t quote;
     esp_err_t quote_err = ttr_market_get_quote(selected_code, &quote);
+    bool selected_quote_stale = quote_err == ESP_OK &&
+        (esp_timer_get_time() - quote.received_at_us) / 1000 > TTR_MARKET_STALE_AFTER_MS;
     if (quote_err != ESP_OK) {
         lv_label_set_text_fmt(s_quote_label,
             "%s  (%u/%u)\nWaiting for live quote...\nCheck Wi-Fi, API key and market hours.",
@@ -222,7 +224,7 @@ static void ui_refresh(lv_timer_t *timer)
             selected_code, (unsigned)(selected + 1), (unsigned)code_count,
             last, prev, vwap, (long long)quote.quote.volume_shares,
             (unsigned)(market.quote_age_ms / 1000),
-            market.quote_stale ? " STALE" : "");
+            selected_quote_stale ? " STALE" : "");
     }
 
     ttr_fee_config_t fee_config = { 0 };
@@ -280,8 +282,6 @@ static void trade_execute(void)
         set_notice("No quote available");
         return;
     }
-    ttr_market_status_t market;
-    ttr_market_get_status(&market);
     if (market.quote_stale) {
         set_notice("Quote is stale; trade blocked");
         return;
