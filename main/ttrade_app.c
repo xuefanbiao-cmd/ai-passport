@@ -291,9 +291,14 @@ static void trade_execute(void)
         set_notice("No quote available");
         return;
     }
-    if ((esp_timer_get_time() - quote.received_at_us) / 1000 >
-        TTR_MARKET_STALE_AFTER_MS) {
+    int64_t source_age_ms = quote.source_timestamp_ms > 0
+        ? (int64_t)time(NULL) * 1000LL - quote.source_timestamp_ms : -1;
+    if (source_age_ms < 0 || source_age_ms > TTR_MARKET_STALE_AFTER_MS) {
         set_notice("Quote is stale; trade blocked");
+        return;
+    }
+    if (quote.quote.volume_shares <= 0 || quote.quote.turnover_fen <= 0) {
+        set_notice("No current turnover; trade blocked");
         return;
     }
     ttr_market_status_t market;
