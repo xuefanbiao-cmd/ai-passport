@@ -44,8 +44,9 @@ The screen uses English text and the configured Montserrat fonts; it does not cl
 
 - The app batches up to 10 symbols into one Tonghuashun snapshot request.
 - After Wi-Fi connects, the market worker synchronizes system time through SNTP before HTTPS so certificate validity can be checked. If time synchronization fails, market requests remain paused and retry later.
+- The worker fetches the official rolling A-share trading calendar once per local date. Simulated trades are allowed only on a calendar-confirmed trading day and during the continuous sessions 09:30–11:30 and 13:00–14:57 Asia/Shanghai. Missing or stale calendar data blocks trades.
 - The default snapshot poll interval is 60 seconds; HTTP timeout is 8 seconds. Repeated errors use bounded backoff up to 300 seconds.
-- A quote older than 90 seconds is marked stale and cannot be used to confirm a simulated trade.
+- The explicit-symbol snapshot response has `data.timestamp: null` by API contract. The 90-second stale check therefore measures local receipt age, not upstream quote age. It prevents use of an old locally cached response but cannot independently prove the upstream snapshot's age; this remains a data-quality limitation.
 - The displayed VWAP is calculated as cumulative snapshot turnover divided by cumulative volume.
 - The app fetches forward-adjusted daily bars (1d) one symbol per poll cycle, up to 60 latest bars per symbol. Initial indicators may populate gradually across the watchlist.
 - RSI(14) and MACD(12,26,9) are calculated from completed daily bars; the current still-forming daily candle is excluded. The UI labels them `D-RSI` and `D-MACD(H)` so they cannot be mistaken for intraday signals.
