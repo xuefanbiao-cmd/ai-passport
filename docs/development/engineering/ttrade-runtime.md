@@ -16,7 +16,7 @@ It is a simulation-only application. It does not connect to a broker, create ord
 2. Disable local terminal echo before entering credentials. The firmware reads the Financial API key without echoing or logging the characters.
 3. At the `[THS]` prompt, paste the API key obtained from the [official Financial API console](https://fuyao.aicubes.cn/admin/) and press Enter.
 4. Enter up to 10 six-digit A-share codes separated by commas, for example `600519,000001,300750`. Press Enter to keep an existing saved watchlist.
-5. Optionally enter initial base positions in the format `code:shares:averageCostYuan`, separated by semicolons, for example `600519:100:1500.00;000001:200:12.34`. Press Enter to skip.
+5. Optionally enter initial base positions in the format `code:shares:averageCostYuan`, separated by semicolons, for example `600519:100:1500.00;000001:200:12.34`. Each base-position code must also be in the watchlist. Press Enter to skip.
 6. On the phone, open the mini program **蓝牙配网-FoloToy AI PASSPORT**, connect to the device advertised as `BLUFI_FoloPassport`, and provide a 2.4 GHz Wi-Fi network. Wait until the device reports Wi-Fi connected.
 
 The setup task does not print the API key. The initial prompt validates only local length; the server authenticates it on the first API request. If the server rejects it, reboot and enter the correct key again. Do not paste the key into chat, source files, screenshots, or issue reports.
@@ -36,6 +36,7 @@ The screen uses English text and the configured Montserrat fonts; it does not cl
 - Trade screen: UP/DOWN changes quantity in 100-share steps; OK switches BUY/SELL; hold OK confirms a simulated trade; hold UP returns to the watchlist.
 - The initial simulated cash balance is CNY 100,000.00 when no saved account exists.
 - Initial base positions supplied during setup are treated as already sellable.
+- The watchlist editor refuses to remove any symbol that still has a simulated position; sell or close the position before removing it.
 - Same-day simulated buys are not sellable on the same day. They become sellable when a later calendar-confirmed trading date is rolled into the account.
 - A trade is blocked when the selected quote is missing, its upstream timestamp is more than 90 seconds behind SNTP time, the official calendar is unavailable, or the device is outside a verified continuous trading session.
 - A successful trade is committed to NVS. If persistence fails, the in-memory account is rolled back.
