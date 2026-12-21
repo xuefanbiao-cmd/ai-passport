@@ -15,7 +15,7 @@
 #define THS_BASE_URL "https://fuyao.aicubes.cn"
 #define THS_SNAPSHOT_PATH "/api/a-share/prices/snapshot"
 #define THS_HTTP_TIMEOUT_MS 8000
-#define THS_SNAPSHOT_RESPONSE_BYTES 4096
+#define THS_SNAPSHOT_RESPONSE_BYTES 8192
 #define THS_DAILY_RESPONSE_BYTES 12288
 #define THS_CALENDAR_RESPONSE_BYTES 16384
 
