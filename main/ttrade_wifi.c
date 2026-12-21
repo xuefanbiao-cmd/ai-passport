@@ -391,7 +391,7 @@ static void demo_stop(void)
 esp_err_t ttrade_wifi_start(void)
 {
     if (s_wifi_started || s_host_initialized) return ESP_ERR_INVALID_STATE;
-    s_ip[0] = '\\0';
+    s_ip[0] = '\0';
     s_wifi_connecting = false;
     s_wifi_got_ip = false;
     s_reconnect_after_disconnect = false;
