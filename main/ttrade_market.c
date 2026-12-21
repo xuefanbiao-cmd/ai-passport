@@ -64,6 +64,16 @@ esp_err_t ttr_market_set_watchlist(const char *const *codes, size_t count)
     return ESP_OK;
 }
 
+esp_err_t ttr_market_get_watchlist(char codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN], size_t *count)
+{
+    if (!codes || !count || !s_lock) return ESP_ERR_INVALID_ARG;
+    if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(100)) != pdTRUE) return ESP_ERR_TIMEOUT;
+    memcpy(codes, s_watchlist, sizeof(s_watchlist));
+    *count = s_watchlist_count;
+    xSemaphoreGive(s_lock);
+    return ESP_OK;
+}
+
 esp_err_t ttr_market_get_quote(const char *code, ttr_market_quote_t *out)
 {
     if (!valid_code(code) || !out || !s_lock) return ESP_ERR_INVALID_ARG;
