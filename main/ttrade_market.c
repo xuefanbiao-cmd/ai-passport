@@ -290,14 +290,15 @@ void ttr_market_get_status(ttr_market_status_t *out)
     out->last_error = s_last_error;
     out->watchlist_count = s_watchlist_count;
     out->quote_count = s_quote_count;
-    uint32_t today = trade_day_from_ms((int64_t)time(NULL) * 1000LL);
-    out->calendar_ready = s_trading_day_count > 0 &&
-                          s_calendar_loaded_day == today && today != 0;
+    uint32_t calendar_day = s_calendar_loaded_day;
+    size_t calendar_count = s_trading_day_count;
     int64_t newest = 0;
     for (size_t i = 0; i < s_quote_count; ++i) {
         if (s_quotes[i].received_at_us > newest) newest = s_quotes[i].received_at_us;
     }
     xSemaphoreGive(s_lock);
+    uint32_t today = trade_day_from_ms((int64_t)time(NULL) * 1000LL);
+    out->calendar_ready = calendar_count > 0 && calendar_day == today && today != 0;
     if (newest > 0) {
         int64_t age_us = esp_timer_get_time() - newest;
         out->quote_age_ms = age_us > 0 ? (uint32_t)(age_us / 1000) : 0;
