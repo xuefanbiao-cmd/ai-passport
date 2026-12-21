@@ -85,7 +85,10 @@ esp_err_t ttr_storage_load(ttr_account_t *account)
     if (err == ESP_OK) {
         err = nvs_get_blob(handle, TTR_NVS_KEY, record, &size);
         nvs_close(handle);
+    } else if (err == ESP_ERR_NVS_NOT_FOUND) {
+        err = ESP_ERR_NOT_FOUND;
     }
+    if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_ERR_NOT_FOUND;
     if (err == ESP_OK) {
         if (size != sizeof(*record) || record->magic != TTR_STORAGE_MAGIC ||
             record->version != TTR_STORAGE_VERSION ||
