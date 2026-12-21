@@ -254,10 +254,15 @@ static void ui_refresh(lv_timer_t *timer)
             int64_t fee = ttr_estimate_fee(&fee_config, trade_side, amount);
             char fee_text[24];
             money_text(fee_text, sizeof(fee_text), fee < 0 ? 0 : fee);
-            lv_label_set_text_fmt(s_action_label,
-                "%s %ld SH  FEE ~%s\nUP/DOWN QTY  OK SIDE  HOLD OK CONFIRM",
-                trade_side == TTR_BUY ? "BUY" : "SELL",
-                (long)trade_shares, fee_text);
+            if (notice[0]) {
+                lv_label_set_text_fmt(s_action_label, "%s\n%s / HOLD OK",
+                    notice, trade_side == TTR_BUY ? "BUY" : "SELL");
+            } else {
+                lv_label_set_text_fmt(s_action_label,
+                    "%s %ld SH  FEE ~%s\nUP/DOWN QTY  OK SIDE  HOLD OK CONFIRM",
+                    trade_side == TTR_BUY ? "BUY" : "SELL",
+                    (long)trade_shares, fee_text);
+            }
         } else {
             lv_label_set_text(s_action_label, selected_quote_stale
                 ? "Quote stale; trading disabled" : "No fresh quote; trading disabled");
