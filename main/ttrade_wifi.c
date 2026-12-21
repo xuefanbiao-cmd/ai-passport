@@ -46,6 +46,7 @@ static bool s_ble_connected;
 static bool s_wifi_connecting;
 static bool s_wifi_got_ip;
 static bool s_reconnect_after_disconnect;
+static uint8_t s_disconnect_retries;
 static SemaphoreHandle_t s_host_stopped;
 
 static void send_wifi_report(esp_blufi_sta_conn_state_t state)
@@ -84,6 +85,7 @@ static void request_wifi_connect(void)
     bool was_connected = s_wifi_got_ip;
     s_wifi_connecting = true;
     s_wifi_got_ip = false;
+    s_disconnect_retries = 0;
     s_state = TTR_WIFI_CONNECTING;
     if (was_connected) {
         s_reconnect_after_disconnect = true;
@@ -138,6 +140,7 @@ static void ip_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&event->ip_info.ip));
     s_wifi_connecting = false;
     s_wifi_got_ip = true;
+    s_disconnect_retries = 0;
     s_state = TTR_WIFI_CONNECTED;
     if (s_ble_connected) send_wifi_report(ESP_BLUFI_STA_CONN_SUCCESS);
 }
@@ -390,6 +393,7 @@ static esp_err_t demo_stop(void)
     s_wifi_connecting = false;
     s_wifi_got_ip = false;
     s_reconnect_after_disconnect = false;
+    s_disconnect_retries = 0;
     s_state = TTR_WIFI_OFF;
     return ESP_OK;
 }
