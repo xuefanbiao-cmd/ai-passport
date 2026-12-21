@@ -43,7 +43,6 @@ static ttr_account_t s_account;
 static SemaphoreHandle_t s_account_lock;
 static QueueHandle_t s_input_queue;
 static TaskHandle_t s_input_task;
-static lv_timer_t *s_ui_timer;
 static lv_obj_t *s_screen;
 static lv_obj_t *s_status_label;
 static lv_obj_t *s_quote_label;
@@ -464,7 +463,7 @@ esp_err_t ttrade_app_start(void)
 
     if (bsp_lvgl_lock(1000)) {
         build_ui();
-        s_ui_timer = lv_timer_create(ui_refresh, UI_REFRESH_MS, NULL);
+        (void)lv_timer_create(ui_refresh, UI_REFRESH_MS, NULL);
         bsp_lvgl_unlock();
     }
 
