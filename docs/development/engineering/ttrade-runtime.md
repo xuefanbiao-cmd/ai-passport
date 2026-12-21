@@ -43,7 +43,8 @@ The screen uses English text and the configured Montserrat fonts; it does not cl
 ## Market-data behavior
 
 - The app batches up to 10 symbols into one Tonghuashun snapshot request.
-- The default poll interval is 60 seconds; HTTP timeout is 8 seconds. Repeated errors use bounded backoff up to 300 seconds.
+- After Wi-Fi connects, the market worker synchronizes system time through SNTP before HTTPS so certificate validity can be checked. If time synchronization fails, market requests remain paused and retry later.
+- The default snapshot poll interval is 60 seconds; HTTP timeout is 8 seconds. Repeated errors use bounded backoff up to 300 seconds.
 - A quote older than 90 seconds is marked stale and cannot be used to confirm a simulated trade.
 - The displayed VWAP is calculated as cumulative snapshot turnover divided by cumulative volume.
 - The app fetches forward-adjusted daily bars (1d) one symbol per poll cycle, up to 60 latest bars per symbol. Initial indicators may populate gradually across the watchlist.
