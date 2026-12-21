@@ -54,7 +54,8 @@ static bool mul_div_ceil(int64_t value, uint32_t rate, uint32_t divisor, int64_t
 /* 估算佣金、过户费及卖出印花税；返回 -1 表示参数或溢出错误。 */
 int64_t ttr_estimate_fee(const ttr_fee_config_t *fees, ttr_side_t side, int64_t amount_fen)
 {
-    if (!fees || amount_fen <= 0 || (side != TTR_BUY && side != TTR_SELL)) return -1;
+    if (!fees || amount_fen <= 0 || fees->minimum_commission_fen < 0 ||
+        (side != TTR_BUY && side != TTR_SELL)) return -1;
     int64_t commission = 0, transfer = 0, stamp = 0;
     if (!mul_div_ceil(amount_fen, fees->commission_bp, 10000, &commission) ||
         !mul_div_ceil(amount_fen, fees->transfer_fee_ten_thousandths, 100000, &transfer))
@@ -179,6 +180,7 @@ ttr_result_t ttr_execute_trade(ttr_account_t *account, const char *code,
 bool ttr_calculate_vwap(int64_t turnover_fen, int64_t volume_shares, int64_t *vwap_fen)
 {
     if (!vwap_fen || turnover_fen <= 0 || volume_shares <= 0) return false;
+    if (turnover_fen > INT64_MAX - volume_shares / 2) return false;
     *vwap_fen = (turnover_fen + volume_shares / 2) / volume_shares;
     return *vwap_fen > 0;
 }
@@ -187,9 +189,10 @@ bool ttr_calculate_vwap(int64_t turnover_fen, int64_t volume_shares, int64_t *vw
 bool ttr_calculate_rsi(const int64_t *prices_fen, size_t count, size_t period, double *rsi)
 {
     if (!prices_fen || !rsi || period == 0 || count <= period) return false;
+    for (size_t i = 0; i < count; ++i) if (prices_fen[i] <= 0) return false;
     double gains = 0.0, losses = 0.0;
     for (size_t i = 1; i <= period; ++i) {
-        const double change = (double)(prices_fen[i] - prices_fen[i - 1]);
+        const double change = (double)prices_fen[i] - (double)prices_fen[i - 1];
         if (change > 0) gains += change; else losses -= change;
     }
     double avg_gain = gains / (double)period, avg_loss = losses / (double)period;
@@ -213,6 +216,7 @@ bool ttr_calculate_macd(const int64_t *prices_fen, size_t count,
                         double *macd, double *signal, double *histogram)
 {
     if (!prices_fen || !macd || !signal || !histogram || count < 35) return false;
+    for (size_t i = 0; i < count; ++i) if (prices_fen[i] <= 0) return false;
     double fast = (double)prices_fen[0], slow = fast, signal_line = 0.0;
     const double a12 = 2.0 / 13.0, a26 = 2.0 / 27.0, a9 = 2.0 / 10.0;
     for (size_t i = 1; i < count; ++i) {
