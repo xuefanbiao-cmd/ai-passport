@@ -15,6 +15,11 @@ This is an optional application reference. The current `main` Wi-Fi demo only
 scans networks; it does not implement connection or provisioning. Do not enable
 networking for applications that do not need it.
 
+**Compatibility note:** Espressif marks BLUFI as maintenance-mode and recommends
+`network_provisioning` for new integrations. The A-share simulator retains BLUFI
+only to preserve compatibility with the existing FoloToy mini program. Migrate
+only after the companion-app path is confirmed; see the [ESP-IDF 5.5 guide](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32c3/api-guides/ble/blufi.html).
+
 ## Mini program name
 
 Use the companion mini program identified by the
