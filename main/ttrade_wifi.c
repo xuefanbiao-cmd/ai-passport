@@ -19,6 +19,7 @@
 #include "nimble/nimble_port_freertos.h"
 #include "services/gap/ble_svc_gap.h"
 #include <string.h>
+#include <stdint.h>
 #include <stdio.h>
 
 static const char *TAG = "ttrade_wifi";
