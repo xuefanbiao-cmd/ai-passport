@@ -190,8 +190,10 @@ static void ui_refresh(lv_timer_t *timer)
     const char *selected_code = codes[selected];
     ttr_market_quote_t quote;
     esp_err_t quote_err = ttr_market_get_quote(selected_code, &quote);
-    bool selected_quote_stale = quote_err == ESP_OK &&
-        (esp_timer_get_time() - quote.received_at_us) / 1000 > TTR_MARKET_STALE_AFTER_MS;
+    int64_t quote_age_ms = quote_err == ESP_OK && quote.source_timestamp_ms > 0
+        ? (int64_t)time(NULL) * 1000LL - quote.source_timestamp_ms : -1;
+    bool selected_quote_stale = quote_err != ESP_OK || quote_age_ms < 0 ||
+                                quote_age_ms > TTR_MARKET_STALE_AFTER_MS;
     if (quote_err != ESP_OK) {
         lv_label_set_text_fmt(s_quote_label,
             "%s  (%u/%u)\nWaiting for live quote...\nCheck Wi-Fi, API key and market hours.",
@@ -301,7 +303,7 @@ static void trade_execute(void)
         return;
     }
     uint32_t trade_day = 0, timestamp = 0;
-    if (!ttr_market_get_trade_clock(&trade_day, &timestamp)) {
+    if (!ttr_market_get_trade_clock(quote.source_timestamp_ms, &trade_day, &timestamp)) {
         set_notice("Outside verified A-share session");
         return;
     }
