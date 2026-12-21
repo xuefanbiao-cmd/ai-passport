@@ -90,8 +90,8 @@ static void build_ui(void)
     lv_obj_set_style_pad_all(s_screen, 0, 0);
 
     lv_obj_t *title = lv_label_create(s_screen);
-    lv_label_set_text(title, "A-SHARE T-TRADING");
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_20, 0);
+    lv_label_set_text(title, "A-SHARE SIM TRADER");
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(title, lv_color_hex(0xF3F5F7), 0);
     lv_obj_set_pos(title, 10, 8);
 
@@ -166,16 +166,16 @@ static void ui_refresh(lv_timer_t *timer)
 
     const char *wifi_text = "BLE SETUP";
     ttr_wifi_state_t wifi_state = ttrade_wifi_get_state();
-    if (wifi_state == TTR_WIFI_CONNECTED) wifi_text = "WIFI CONNECTED";
-    else if (wifi_state == TTR_WIFI_CONNECTING) wifi_text = "WIFI CONNECTING";
-    else if (wifi_state == TTR_WIFI_BLE_CONNECTED) wifi_text = "PHONE CONNECTED";
+    if (wifi_state == TTR_WIFI_CONNECTED) wifi_text = "WIFI OK";
+    else if (wifi_state == TTR_WIFI_CONNECTING) wifi_text = "WIFI...";
+    else if (wifi_state == TTR_WIFI_BLE_CONNECTED) wifi_text = "PHONE LINK";
     else if (wifi_state == TTR_WIFI_FAILED) wifi_text = "WIFI ERROR";
 
     const char *market_text = "MARKET WAIT";
-    if (market.state == TTR_MARKET_WAIT_KEY) market_text = "API KEY REQUIRED";
-    else if (market.state == TTR_MARKET_WAIT_WATCHLIST) market_text = "SET WATCHLIST";
-    else if (market.state == TTR_MARKET_FETCHING) market_text = "FETCHING QUOTES";
-    else if (market.state == TTR_MARKET_READY) market_text = market.quote_stale ? "QUOTE STALE" : "LIVE SNAPSHOT";
+    if (market.state == TTR_MARKET_WAIT_KEY) market_text = "KEY NEEDED";
+    else if (market.state == TTR_MARKET_WAIT_WATCHLIST) market_text = "WATCHLIST";
+    else if (market.state == TTR_MARKET_FETCHING) market_text = "FETCHING";
+    else if (market.state == TTR_MARKET_READY) market_text = market.quote_stale ? "STALE" : "LIVE";
     else if (market.state == TTR_MARKET_ERROR) market_text = "MARKET ERROR";
 
     lv_label_set_text_fmt(s_status_label, "%s  |  %s", wifi_text, market_text);
