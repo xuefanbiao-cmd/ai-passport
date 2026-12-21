@@ -4,6 +4,8 @@
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/portmacro.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -17,6 +19,7 @@
 static const char *TAG = "ttrade_ths";
 static char s_api_key[TTR_THS_API_KEY_MAX_LEN];
 static bool s_api_key_set;
+static portMUX_TYPE s_api_key_mux = portMUX_INITIALIZER_UNLOCKED;
 
 typedef struct {
     char body[TTR_THS_MAX_RESPONSE_BYTES + 1];
@@ -77,23 +80,34 @@ esp_err_t ttr_ths_api_set_key(const char *api_key)
     if (!api_key) return ESP_ERR_INVALID_ARG;
     const size_t length = strnlen(api_key, TTR_THS_API_KEY_MAX_LEN);
     if (length == 0 || length >= TTR_THS_API_KEY_MAX_LEN) return ESP_ERR_INVALID_ARG;
+    for (size_t i = 0; i < length; ++i) {
+        const unsigned char ch = (unsigned char)api_key[i];
+        if (ch < 0x21 || ch > 0x7e) return ESP_ERR_INVALID_ARG;
+    }
 
+    portENTER_CRITICAL(&s_api_key_mux);
     memset(s_api_key, 0, sizeof(s_api_key));
     memcpy(s_api_key, api_key, length);
     s_api_key_set = true;
+    portEXIT_CRITICAL(&s_api_key_mux);
     return ESP_OK;
 }
 
 void ttr_ths_api_clear_key(void)
 {
+    portENTER_CRITICAL(&s_api_key_mux);
     volatile char *p = s_api_key;
     for (size_t i = 0; i < sizeof(s_api_key); ++i) p[i] = 0;
     s_api_key_set = false;
+    portEXIT_CRITICAL(&s_api_key_mux);
 }
 
 bool ttr_ths_api_has_key(void)
 {
-    return s_api_key_set;
+    portENTER_CRITICAL(&s_api_key_mux);
+    bool configured = s_api_key_set;
+    portEXIT_CRITICAL(&s_api_key_mux);
+    return configured;
 }
 
 esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
@@ -105,7 +119,12 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
         return ESP_ERR_INVALID_ARG;
     *quote_count = 0;
     *data_timestamp_ms = 0;
-    if (!s_api_key_set) return ESP_ERR_INVALID_STATE;
+    char api_key[TTR_THS_API_KEY_MAX_LEN] = { 0 };
+    portENTER_CRITICAL(&s_api_key_mux);
+    bool key_configured = s_api_key_set;
+    if (key_configured) memcpy(api_key, s_api_key, sizeof(api_key));
+    portEXIT_CRITICAL(&s_api_key_mux);
+    if (!key_configured) return ESP_ERR_INVALID_STATE;
 
     char query_codes[TTR_MAX_SYMBOLS * 12] = { 0 };
     size_t query_used = 0;
@@ -143,7 +162,9 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (!client) { free(response); return ESP_ERR_NO_MEM; }
 
-    esp_err_t err = esp_http_client_set_header(client, "X-api-key", s_api_key);
+    esp_err_t err = esp_http_client_set_header(client, "X-api-key", api_key);
+    volatile char *key_wipe = api_key;
+    for (size_t i = 0; i < sizeof(api_key); ++i) key_wipe[i] = 0;
     if (err == ESP_OK) err = esp_http_client_set_header(client, "Accept", "application/json");
     if (err == ESP_OK) err = esp_http_client_perform(client);
 
