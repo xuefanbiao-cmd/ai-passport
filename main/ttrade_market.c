@@ -303,7 +303,7 @@ void ttr_market_get_status(ttr_market_status_t *out)
     for (size_t i = 0; i < s_quote_count; ++i) {
         if (s_quotes[i].received_at_us > newest_received_us) {
             newest_received_us = s_quotes[i].received_at_us;
-            newest_source_ms = s_quotes[i].quote.source_timestamp_ms;
+            newest_source_ms = s_quotes[i].source_timestamp_ms;
         }
     }
     xSemaphoreGive(s_lock);
