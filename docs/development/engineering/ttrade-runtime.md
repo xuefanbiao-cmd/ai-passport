@@ -19,7 +19,7 @@ It is a simulation-only application. It does not connect to a broker, create ord
 5. Optionally enter initial base positions in the format `code:shares:averageCostYuan`, separated by semicolons, for example `600519:100:1500.00;000001:200:12.34`. Press Enter to skip.
 6. On the phone, open the mini program **蓝牙配网-FoloToy AI PASSPORT**, connect to the device advertised as `BLUFI_FoloPassport`, and provide a 2.4 GHz Wi-Fi network. Wait until the device reports Wi-Fi connected.
 
-The setup task does not print the API key. Do not paste the key into chat, source files, screenshots, or issue reports.
+The setup task does not print the API key. The initial prompt validates only local length; the server authenticates it on the first API request. If the server rejects it, reboot and enter the correct key again. Do not paste the key into chat, source files, screenshots, or issue reports.
 
 ## Credential persistence and security
 
