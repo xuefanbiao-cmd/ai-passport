@@ -40,4 +40,5 @@ void ttr_market_stop(void);
 /* Replace the watchlist atomically. Codes are six-digit A-share codes. */
 esp_err_t ttr_market_set_watchlist(const char *const *codes, size_t count);
 esp_err_t ttr_market_get_quote(const char *code, ttr_market_quote_t *out);
+esp_err_t ttr_market_get_watchlist(char codes[TTR_MAX_SYMBOLS][TTR_CODE_LEN], size_t *count);
 void ttr_market_get_status(ttr_market_status_t *out);
