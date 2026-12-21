@@ -282,7 +282,8 @@ static void trade_execute(void)
         set_notice("No quote available");
         return;
     }
-    if (market.quote_stale) {
+    if ((esp_timer_get_time() - quote.received_at_us) / 1000 >
+        TTR_MARKET_STALE_AFTER_MS) {
         set_notice("Quote is stale; trade blocked");
         return;
     }
