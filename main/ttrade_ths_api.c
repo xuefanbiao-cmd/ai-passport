@@ -33,8 +33,8 @@ static bool valid_code(const char *code)
     for (size_t i = 0; i < 6; ++i) {
         if (code[i] < '0' || code[i] > '9') return false;
     }
-    return code[0] == '6' || code[0] == '0' ||
-           code[0] == '2' || code[0] == '3';
+    return code[0] == '6' || code[0] == '0' || code[0] == '2' ||
+           code[0] == '3' || code[0] == '4' || code[0] == '8';
 }
 
 static bool yuan_to_fen(const cJSON *value, int64_t *fen)
@@ -128,7 +128,7 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
         for (size_t j = 0; j < i; ++j) {
             if (strcmp(codes[i], codes[j]) == 0) return ESP_ERR_INVALID_ARG;
         }
-        const char *suffix = codes[i][0] == '6' ? ".SH" : ".SZ";
+        const char *suffix = codes[i][0] == '6' ? ".SH" : ((codes[i][0] == '4' || codes[i][0] == '8') ? ".BJ" : ".SZ");
         const int written = snprintf(query_codes + query_used, sizeof(query_codes) - query_used,
                                      "%s%s%s", i ? "," : "", codes[i], suffix);
         if (written < 0 || (size_t)written >= sizeof(query_codes) - query_used)
@@ -227,11 +227,14 @@ esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
         if (!cJSON_IsString(thscode) || !last || !previous || !turnover || !volume) continue;
 
         const char *code = thscode->valuestring;
-        if (strlen(code) != 9 || code[6] != '.' || code[7] != 'S') continue;
+        if (strlen(code) != 9 || code[6] != '.') continue;
         bool requested = false;
         for (size_t i = 0; i < code_count; ++i) {
-            const char expected_suffix = codes[i][0] == '6' ? 'H' : 'Z';
-            if (strncmp(code, codes[i], 6) == 0 && code[8] == expected_suffix) {
+            const char expected_suffix = codes[i][0] == '6' ? 'H' :
+                ((codes[i][0] == '4' || codes[i][0] == '8') ? 'J' : 'Z');
+            const char expected_market = expected_suffix == 'J' ? 'B' : 'S';
+            if (strncmp(code, codes[i], 6) == 0 &&
+                code[7] == expected_market && code[8] == expected_suffix) {
                 requested = true;
                 break;
             }
