@@ -43,6 +43,9 @@ bool ttr_ths_api_has_key(void);
  *
  * Returns ESP_OK only for HTTP 200 and API envelope code == 0. A successful
  * response may contain fewer records than requested; caller must match by code.
+ * In explicit thscodes mode the official API sets data.timestamp to null; the
+ * output timestamp is therefore 0. Use local SNTP receipt time for freshness,
+ * and the official trading calendar for trade-date validation.
  */
 esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
                                   ttr_ths_quote_t *quotes, size_t quote_capacity,
