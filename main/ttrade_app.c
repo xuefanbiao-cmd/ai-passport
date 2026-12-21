@@ -228,7 +228,9 @@ static void ui_refresh(lv_timer_t *timer)
     }
 
     ttr_fee_config_t fee_config = { 0 };
+    bool account_snapshot_ok = false;
     if (s_account_ready && xSemaphoreTake(s_account_lock, pdMS_TO_TICKS(30)) == pdTRUE) {
+        account_snapshot_ok = true;
         char cash[24];
         money_text(cash, sizeof(cash), s_account.cash_fen);
         fee_config = s_account.fees;
@@ -239,12 +241,15 @@ static void ui_refresh(lv_timer_t *timer)
             "CASH CNY %s\n%s  TOTAL %ld  SELLABLE %ld",
             cash, selected_code, (long)total, (long)sellable);
         xSemaphoreGive(s_account_lock);
-    } else if (!s_account_ready) {
-        lv_label_set_text(s_account_label, "SIM ACCOUNT STORAGE ERROR");
+    } else {
+        lv_label_set_text(s_account_label, s_account_ready
+            ? "SIM ACCOUNT BUSY" : "SIM ACCOUNT STORAGE ERROR");
     }
 
     if (trade_page) {
-        if (quote_err == ESP_OK) {
+        if (!account_snapshot_ok) {
+            lv_label_set_text(s_action_label, "Account unavailable; trading disabled");
+        } else if (quote_err == ESP_OK && !selected_quote_stale) {
             int64_t amount = (int64_t)trade_shares * quote.quote.last_price_fen;
             int64_t fee = ttr_estimate_fee(&fee_config, trade_side, amount);
             char fee_text[24];
@@ -254,8 +259,13 @@ static void ui_refresh(lv_timer_t *timer)
                 trade_side == TTR_BUY ? "BUY" : "SELL",
                 (long)trade_shares, fee_text);
         } else {
-            lv_label_set_text(s_action_label, "No fresh quote; trading disabled");
+            lv_label_set_text(s_action_label, selected_quote_stale
+                ? "Quote stale; trading disabled" : "No fresh quote; trading disabled");
         }
+    } else if (notice[0]) {
+        lv_label_set_text(s_action_label, notice);
+    } else if (wifi_state != TTR_WIFI_CONNECTED) {
+        lv_label_set_text(s_action_label, "Use BLUFI_FoloPassport to connect Wi-Fi");
     } else {
         lv_label_set_text(s_action_label, "UP/DOWN: select   OK: trade   HOLD UP: back");
     }
