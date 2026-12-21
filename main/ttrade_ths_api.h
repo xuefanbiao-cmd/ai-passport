@@ -10,7 +10,8 @@ extern "C" {
 #endif
 
 #define TTR_THS_API_KEY_MAX_LEN 256
-#define TTR_THS_MAX_RESPONSE_BYTES 8192
+#define TTR_THS_MAX_RESPONSE_BYTES 12288
+#define TTR_THS_MAX_DAILY_BARS 60
 
 typedef struct {
     char code[TTR_CODE_LEN];
@@ -19,6 +20,11 @@ typedef struct {
     int64_t turnover_fen;
     int64_t volume_shares;
 } ttr_ths_quote_t;
+
+typedef struct {
+    int64_t date_ms;
+    int64_t close_price_fen;
+} ttr_ths_daily_bar_t;
 
 /*
  * Set a runtime-only API key. The key is deliberately not written to NVS or
@@ -40,6 +46,11 @@ bool ttr_ths_api_has_key(void);
 esp_err_t ttr_ths_fetch_snapshots(const char *const *codes, size_t code_count,
                                   ttr_ths_quote_t *quotes, size_t quote_capacity,
                                   size_t *quote_count, int64_t *data_timestamp_ms);
+
+/* Fetch one symbol's daily forward-adjusted history; keep at most 60 latest bars. */
+esp_err_t ttr_ths_fetch_daily_bars(const char *code, int64_t start_ms, int64_t end_ms,
+                                   ttr_ths_daily_bar_t *bars, size_t bar_capacity,
+                                   size_t *bar_count, int64_t *data_timestamp_ms);
 
 #ifdef __cplusplus
 }
