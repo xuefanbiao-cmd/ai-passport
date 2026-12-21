@@ -37,7 +37,7 @@ The screen uses English text and the configured Montserrat fonts; it does not cl
 - The initial simulated cash balance is CNY 100,000.00 when no saved account exists.
 - Initial base positions supplied during setup are treated as already sellable.
 - Same-day simulated buys are not sellable on the same day. They become sellable when a later calendar-confirmed trading date is rolled into the account.
-- A trade is blocked when the selected quote is missing, its local receipt age exceeds 90 seconds, the official calendar is unavailable, or the device is outside a verified continuous trading session.
+- A trade is blocked when the selected quote is missing, its upstream timestamp is more than 90 seconds behind SNTP time, the official calendar is unavailable, or the device is outside a verified continuous trading session.
 - A successful trade is committed to NVS. If persistence fails, the in-memory account is rolled back.
 
 ## Market-data behavior
