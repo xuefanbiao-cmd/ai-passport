@@ -40,7 +40,10 @@ static bool account_valid(const ttr_account_t *a)
         if (h->total_shares < 0 || h->sellable_shares < 0 ||
             h->sellable_shares > h->total_shares || h->bought_today_shares < 0 ||
             h->bought_today_shares > h->total_shares - h->sellable_shares ||
-            h->average_cost_fen < 0 || strlen(h->code) != 6) return false;
+            h->average_cost_fen < 0 ||
+            memchr(h->code, '\0', sizeof(h->code)) != h->code + 6) return false;
+        for (size_t j = 0; j < 6; ++j)
+            if (h->code[j] < '0' || h->code[j] > '9') return false;
     }
     return true;
 }
